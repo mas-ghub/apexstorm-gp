@@ -21,6 +21,12 @@
 <body>
 <canvas id="gl"></canvas>
 <div id="loading"><strong>Apexstorm</strong><div class="track"><i id="l-bar"></i></div></div>
+<script>
+(() => { // if the game cannot start, say why instead of loading for ever
+  const say = m => { const l = document.getElementById('loading'); if (!l || l.classList.contains('gone') || l.dataset.said) return; l.dataset.said = 1; const p = document.createElement('p'), b = document.createElement('button'); p.textContent = /webgl/i.test(m) ? 'This browser has 3D graphics turned off, so the game cannot start. Close other tabs or restart the browser, then try again.' : 'The game did not finish loading. Check your connection, then try again.'; b.textContent = 'Try again'; b.onclick = () => location.reload(); l.querySelector('.track').replaceWith(p, b); };
+  addEventListener('error', e => { if (e.target === window || e.target.tagName === 'SCRIPT') say(e.message || ''); }, true); addEventListener('unhandledrejection', e => say(String(e.reason?.message || e.reason || '')));
+})();
+</script>
 
 <div id="hud">
   <div class="place"><div class="posn"><span id="pos">1</span><sup id="of">st</sup></div><div class="laps"><div id="lap">Lap 1 of 3</div><div id="time">0:00.00</div><div id="best"></div></div></div>
