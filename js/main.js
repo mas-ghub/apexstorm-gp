@@ -128,7 +128,6 @@ function lineUp(cfg) { // put the field on the grid of the current track
   Object.assign(G, { order: [...cars], go: false, fastest: 0, raceT: 0, wxDone: false, paused: false, lastPos: null, finishCount: 0, lights: 0, out: [], offences: 0, rowing: 0, slow: 0, style: 0, combo: 0, nextOut: 26, ghostRec: [], flew: false, worst: 0, towT: 0 });
   G.twister = cfg.hazards && chance(cfg.mode ? 0.6 : 0.75) ? { i: track.L.n * 0.55, x: 0, z: 0, y: 0, on: false } : null;
   track.setLamps(0); setupGhost(cfg); buildMinimap(); document.documentElement.style.setProperty('--ui', THEMES[cfg.theme].ui);
-  tilt.zero = clamp(tilt.raw, -12, 12);
   const p = all[order[0]]; camState.x = p.x; camState.y = p.y; camState.z = p.z; heli.pos.set(p.x - 30, p.y + 17, p.z - 30);
 }
 // home screen: the circuit you are about to race, with a live demo race running on it
@@ -188,7 +187,11 @@ function steerMove(e) {
 }
 
 // ---- tilt: turn the device like a steering wheel. Works wherever the browser passes the motion sensor to the page.
-const tilt = { state: 'checking', raw: 0, zero: 0, seen: 0, perm: null, can: null, armed: false };
+const tilt = { state: 'checking', raw: 0, seen: 0, perm: null, can: null, armed: false, log: [] };
+const screenAngle = () => screen.orientation?.angle ?? window.orientation ?? 0;
+// Centre is true level, measured against gravity, unless you calibrate. It is never guessed from how the iPad happens to be held at some moment.
+const tiltCal = () => { const c = save.settings.cal; return c ? { z: Math.abs((c.a - screenAngle()) % 180) < 1 ? c.z : 0, l: c.l, r: c.r } : { z: 0, l: 22, r: 22 }; };
+const tiltMean = (from, to = 0) => { const n = performance.now(), l = tilt.log.filter(q => q[0] >= n - from && q[0] <= n - to); return l.length ? l.reduce((a, q) => a + q[1], 0) / l.length : tilt.raw; };
 const permOf = r => typeof r === 'string' ? r : r?.motion?.state ?? r?.motion ?? r?.state ?? null;
 async function tiltSetup() { // can this view ever have motion?
   if (!('DeviceOrientationEvent' in window) && !('DeviceMotionEvent' in window)) { tilt.state = 'unavailable'; return tiltNote(); }
@@ -197,7 +200,8 @@ async function tiltSetup() { // can this view ever have motion?
   wait.then(() => { if (tilt.can === 'unavailable' && tilt.state !== 'on') { tilt.state = 'unavailable'; tiltNote(); } });
 }
 const level3 = (x, y, z) => { // world "up" in device axes -> how far the right-hand edge has dropped, in degrees
-  const a = (screen.orientation?.angle ?? window.orientation ?? 0) * Math.PI / 180; tilt.raw = -Math.asin(clamp(x * Math.cos(a) - y * Math.sin(a), -1, 1)) * 57.3; tilt.seen = performance.now(); if (tilt.state !== 'on') { tilt.state = 'on'; tilt.zero = clamp(tilt.raw, -12, 12); tiltNote(); if (inRace()) { document.body.classList.add('tilting'); toast('Tilt is on'); } } };
+  const a = screenAngle() * Math.PI / 180, side = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a), flat = Math.asin(clamp(side, -1, 1)), upright = Math.atan2(side, Math.max(Math.abs(up), 0.02)), w = smooth((Math.hypot(side, up) - 0.3) / 0.35); // held up, this is the turn of the wheel itself, however far back you lean it; laid flat, it is how far one edge drops
+  const now = performance.now(), v = -lerp(flat, upright, w) * 57.3, dt = now - tilt.seen; tilt.raw = dt > 300 ? v : tilt.raw + (v - tilt.raw) * (1 - Math.exp(-dt / 22)); tilt.seen = now; tilt.log.push([now, tilt.raw]); while (tilt.log[0][0] < now - 1600) tilt.log.shift(); if (tilt.state !== 'on') { tilt.state = 'on'; tiltNote(); if (inRace()) { document.body.classList.add('tilting'); toast('Tilt is on'); } } };
 function onTilt(e) { if (e.beta === null || e.gamma === null || e.beta === undefined) return; tilt.ori = performance.now(); const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180; level3(-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)); }
 function onMotion(e) { // some devices only send this one
   const a = e.accelerationIncludingGravity; if (!a || a.x === null || performance.now() - (tilt.ori || -1e9) < 1000) return; const l = Math.hypot(a.x, a.y, a.z), s = /iP(ad|hone)|Macintosh/.test(navigator.userAgent) ? -1 : 1; if (l > 4) level3(s * a.x / l, s * a.y / l, s * a.z / l);
@@ -217,14 +221,35 @@ async function tiltOn() { // from the settings button: ask the platform first, t
   if (tilt.state === 'on') return; if (tilt.perm && tilt.can !== 'granted') { tilt.state = 'asking'; tiltNote(); persist(); try { tilt.can = permOf(await tilt.perm.request(['motion'])) || permOf(await tilt.perm.state?.('motion')); } catch { tilt.can = null; } tilt.state = tilt.can === 'granted' ? 'ready' : tilt.can === 'denied' ? 'denied' : tilt.can === 'unavailable' ? 'unavailable' : 'off'; return tiltNote(); }
   if (tilt.state === 'unavailable') { tilt.state = 'off'; tilt.tries = 0; } tiltArm();
 }
+const DEV = /iPhone|Mobile/.test(navigator.userAgent) && !/iPad/.test(navigator.userAgent) ? 'phone' : /iPad|Macintosh/.test(navigator.userAgent) ? 'iPad' : 'tablet';
 const inClaude = !!window.claude?.use; // the same code runs inside Claude and as its own web app
 function tiltNote() {
   const el = $('tilt-note'); if (!el) return; const on = save.settings.touch === 'tilt'; $('tilt-box').hidden = !on;
-  el.textContent = { on: 'Tilt is working. Turn the iPad like a steering wheel. It centres itself at each start.', checking: 'Checking for a motion sensor.', off: inClaude ? 'Tap Turn on tilt and allow motion. The page may reload once.' : 'Tap Turn on tilt and allow motion.', ready: 'Nearly there. Tap Start tilt.', asking: 'Waiting for your answer to the motion question.', denied: inClaude ? 'Motion is blocked for this game. Allow it from the Permissions menu on this page, or in Safari website settings, then reload.' : 'Motion is blocked for this game. Close it completely, open it again and choose Allow.', unavailable: inClaude ? 'Tilt cannot work here. The Claude app does not share the motion sensor with games. Copy the link and paste it into Safari to play with tilt.' : 'No motion sensor is reaching the game on this device. Tilt needs a phone or tablet.' }[tilt.state];
-  $('tilt-go').hidden = !['off', 'ready'].includes(tilt.state); $('tilt-go').textContent = tilt.state === 'ready' ? 'Start tilt' : 'Turn on tilt'; $('tilt-copy').hidden = tilt.state !== 'unavailable' || !inClaude; $('tilt-bar').hidden = $('tilt-flip').hidden = tilt.state !== 'on';
+  el.textContent = { on: save.settings.cal ? `Tilt is calibrated to you. Turn the ${DEV} like a steering wheel.` : `Turn the ${DEV} like a steering wheel. Level is straight ahead. Calibrate it if you hold the ${DEV} at an angle, or want lighter or heavier steering.`, checking: 'Checking for a motion sensor.', off: inClaude ? 'Tap Turn on tilt and allow motion. The page may reload once.' : 'Tap Turn on tilt and allow motion.', ready: 'Nearly there. Tap Start tilt.', asking: 'Waiting for your answer to the motion question.', denied: inClaude ? 'Motion is blocked for this game. Allow it from the Permissions menu on this page, or in Safari website settings, then reload.' : 'Motion is blocked for this game. Close it completely, open it again and choose Allow.', unavailable: inClaude ? 'Tilt cannot work here. The Claude app does not share the motion sensor with games. Copy the link and paste it into Safari to play with tilt.' : 'No motion sensor is reaching the game on this device. Tilt needs a phone or tablet.' }[tilt.state];
+  $('tilt-go').hidden = !['off', 'ready'].includes(tilt.state); $('tilt-go').textContent = tilt.state === 'ready' ? 'Start tilt' : 'Turn on tilt'; $('tilt-copy').hidden = tilt.state !== 'unavailable' || !inClaude; $('tilt-bar').hidden = $('tilt-flip').hidden = $('tilt-cal').hidden = tilt.state !== 'on'; $('tilt-reset').hidden = tilt.state !== 'on' || !save.settings.cal; $('p-cal').hidden = !tiltLive();
 }
 const tiltLive = () => save.settings.touch === 'tilt' && tilt.state === 'on' && performance.now() - tilt.seen < 1500;
-const tiltSteer = () => { const d = (tilt.raw - tilt.zero) * (save.settings.flip ? -1 : 1), m = Math.max(0, Math.abs(d) - 1.2); return clamp(Math.sign(d) * m * save.settings.sens / 21, -1, 1); };
+const tiltSteer = () => { const c = tiltCal(), d = (tilt.raw - c.z) * (save.settings.flip ? -1 : 1), full = (d < 0 ? c.l : c.r) / save.settings.sens; return clamp(Math.sign(d) * Math.max(0, Math.abs(d) - 1) / Math.max(4, full - 1), -1, 1); };
+// Calibration: three poses, each taken when you hold still, so nothing has to be tapped while the iPad is moving
+const cal = { step: 0, t: 0, res: [] };
+const CAL = [['Hold it straight', `Hold the ${DEV} the way you like to drive, pointing straight ahead. Keep still.`], ['Turn left', 'Turn it left as far as feels comfortable, and hold.'], ['Turn right', 'Now turn it right as far as feels comfortable, and hold.']];
+function calStart() { Object.assign(cal, { step: 1, t: 0, res: [], wait: 0.7, a: screenAngle() }); $('cal').classList.add('on'); calShow(); }
+function calEnd() { cal.step = 0; $('cal').classList.remove('on'); tiltNote(); }
+function calShow() { const [a, b] = CAL[cal.step - 1]; $('cal-n').textContent = `Step ${cal.step} of 3`; $('cal-t').textContent = a; $('cal-p').textContent = b; }
+function calTick(dt) {
+  if (!cal.step) return; if (cal.step === 4) { if ((cal.wait -= dt) <= 0) calEnd(); return; }
+  if (performance.now() - tilt.seen > 1500) { $('cal-p').textContent = 'Waiting for the motion sensor.'; return; }
+  if (cal.a !== screenAngle()) { calStart(); $('cal-p').textContent = 'The screen turned round, so let us start again. Turn a little less far this time.'; return; }
+  const l = tilt.log.filter(q => q[0] > performance.now() - 450).map(q => q[1]), swing = l.length > 5 ? Math.max(...l) - Math.min(...l) : 99, z = cal.res[0] ?? 0, d = tilt.raw - z, side = cal.res[1] === undefined ? 0 : Math.sign(cal.res[1] - z);
+  const there = cal.step === 1 ? Math.abs(tilt.raw) < 40 : cal.step === 2 ? Math.abs(d) > 9 : d * side < -9; cal.wait -= dt; cal.t = there && swing < 1.8 && cal.wait <= 0 ? cal.t + dt : Math.max(0, cal.t - dt * 3);
+  $('cal-w').style.transform = `rotate(${tilt.raw}deg)`; $('cal-r').style.strokeDashoffset = 1 - Math.min(1, cal.t / 0.9);
+  if (cal.t < 0.9) return; cal.res.push(tiltMean(600)); cal.t = 0; cal.wait = 0.5; audio.sfx('pickup');
+  if (cal.step < 3) { cal.step++; calShow(); return; }
+  const [c, a, b] = cal.res, use = v => clamp(Math.abs(v - c) * 0.92, 9, 55); save.settings.flip = a > c; /* a sensor that reads the other way round is put right here */ save.settings.cal = { a: screenAngle(), z: c, l: use(a), r: use(b) }; persist(); cal.step = 4; cal.wait = 1.1; $('cal-n').textContent = 'Done'; $('cal-t').textContent = 'Calibrated'; $('cal-p').textContent = 'Straight ahead, full left and full right are set.'; syncMenu();
+}
+function tiltCentre() { // how it was held just before the tap, because tapping nudges it
+  const c = tiltCal(); save.settings.cal = { a: screenAngle(), z: clamp(tiltMean(800, 250), -40, 40), l: c.l, r: c.r }; persist(); tiltNote(); toast('Straight ahead is set');
+}
 // Browsers on touch screens only send a click for a single, still finger, and can cancel it. This answers every deliberate tap:
 // any finger, even while another is steering, as long as it is lifted on or next to the button it landed on.
 const taps = new Map(), echoes = []; // echoes: taps already answered, whose late browser click must be ignored once
@@ -634,7 +659,7 @@ function togglePause(force) {
   if (G.state === 'finished' && force !== true) { G.stateT = Math.max(G.stateT, 3); return; } // straight to the results
   if (!['grid', 'race'].includes(G.state)) return;
   G.paused = force === true ? true : !G.paused;
-  if (G.paused) { audio.silence(); voice.clear(); syncQ(); }
+  tiltNote(); if (G.paused) { audio.silence(); voice.clear(); syncQ(); }
   setScreen(G.paused ? 'pause' : null);
 }
 function toggleMute() { save.settings.muted = !save.settings.muted; audio.setMuted(save.settings.muted); if (save.settings.muted) voice.clear(); document.body.classList.toggle('muted', save.settings.muted); persist(); }
@@ -653,7 +678,7 @@ function applyQuality(auto) {
   const sz = L.shadow || 1024; if (sh.mapSize.x !== sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.dens = L.parts; dynShadows(); if (!auto) track?.setDetail(L); /* the governor never removes scenery mid-race */ const sp = LEVELS[save.settings.q - 1].spot > 0; if (lamp.visible !== sp) lamp.visible = sp; resize();
 }
 $('tilt-go').onclick = tiltOn; $('tilt-copy').onclick = async () => { const u = 'https://claude.ai/artifact/3f1Uj3Y3C34xkQ9Ar3sSNB'; try { await navigator.clipboard.writeText(u); $('tilt-copy').textContent = 'Link copied'; } catch { $('tilt-copy').textContent = u; } };
-$('p-set').onclick = () => openSheet('settings');
+$('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cal = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
 $('bPause').onclick = () => togglePause();
 $('bCam').onclick = cycleCam;
 $('bMute').onclick = toggleMute;
@@ -738,23 +763,30 @@ function updateEffects(dt) {
     const fxz = Math.sin(c.h), fzz = Math.cos(c.h);
     const rearX = c.x - fxz * 1.6, rearZ = c.z - fzz * 1.6;
     if (c.dead > 0) { if (Math.random() < dt * 30) fx.damageSmoke(c.x, c.z, true); continue; }
-    const drifting = G.go && c.speed > 14 && (c.slip > 6 || (c.brake > 0.8 && c.speed > 30) || (c.throttle && c.speed < 22 && G.raceT < 2));
+    const drifting = G.go && c.speed > 14 && (c.slip > 6 || (c.brake > 0.8 && c.speed > 30) || (c.throttle && c.speed < 22 && G.raceT < 2)), close = near(c.x, c.z), dry = wx.wet < 0.4;
+    const wheel = (s, l) => [c.x + fzz * s + fxz * l, c.z - fxz * s + fzz * l];
     if (drifting && !c.offTrack) {
       const pts = [0.87, -0.87].map(s => [rearX - fzz * s, rearZ + fxz * s]);
       if (c.skidPrev) pts.forEach((p, i) => track.skid(c.skidPrev[i][0], c.skidPrev[i][1], p[0], p[1], c.skidY ?? c.y, c.y));
       c.skidPrev = pts; c.skidY = c.y;
-      if (wx.wet < 0.4 && Math.random() < dt * 24) fx.tyreSmoke(rearX + (Math.random() - 0.5) * 2, rearZ, 0.3);
+      if (dry) { const hard = clamp((c.slip - 4) / 11, 0, 1), spin = c.speed < 22 && G.raceT < 2 ? 1 : 0, lock = c.brake > 0.8 && c.speed > 26 ? 0.55 : 0, k = Math.max(hard, spin, lock); // thick where the tyre really slides, wisps where it only complains
+        for (c.smoking = (c.smoking || 0) + dt * (14 + 62 * k) * (0.25 + 0.75 * close) * Math.min(1.2, fx.dens); c.smoking > 1; c.smoking--) { const t = Math.random() * dt, w = wheel(Math.random() < 0.5 ? 0.87 : -0.87, lock > hard && Math.random() < 0.6 ? 1.75 : -1.95); fx.tyreSmoke(w[0] - c.vx * t, w[1] - c.vz * t, 0.13 + 0.24 * k, c.vx, c.vz); } }
     } else c.skidPrev = null;
-    if ((wx.wet > 0.4 || snow) && c.speed > 16) { c.spray += dt * c.speed * 0.6 * Math.max(wx.wet, wx.snow); while (c.spray > 1) { c.spray--; fx.spray(c.x - fxz * 2.6, c.z - fzz * 2.6, c.vx, c.vz, snow); } }
-    if (c.offTrack && c.speed > 10 && Math.random() < dt * 26) fx.dust(rearX, rearZ, tmpCol.set(THEMES[track.themeKey].sand));
-    if (c.damage > 45 && Math.random() < dt * (c.damage - 40) * 0.35) fx.damageSmoke(c.x - fxz, c.z - fzz, c.damage > 78);
+    if ((wx.wet > 0.4 || snow) && c.speed > 16) { c.spray += dt * c.speed * 0.75 * Math.max(wx.wet, wx.snow) * (0.4 + 0.6 * close); while (c.spray > 1) { c.spray--; const w = wheel(Math.random() < 0.5 ? 0.7 : -0.7, -2.3); fx.spray(w[0], w[1], c.vx, c.vz, snow); } }
+    if (c.offTrack && c.speed > 8) for (c.dusty = (c.dusty || 0) + dt * Math.min(60, 12 + c.speed) * fx.dens; c.dusty > 1; c.dusty--) { const w = wheel(Math.random() < 0.5 ? 0.87 : -0.87, -1.9); fx.dust(w[0], w[1], tmpCol.set(THEMES[track.themeKey].sand), c.vx, c.vz); }
+    { // sparks: the floor grounds in dips and compressions, over kerbs, under boost, and at random when really flying
+      const top = c.speed / (62 * G.pace), sl = c.slLag = c.slLag === undefined ? c.slope : c.slLag + (c.slope - c.slLag) * Math.min(1, dt * 7), dip = (c.slope - sl) * c.speed, lat = Math.abs(c.lateral || 0), kerb = track.kerbed?.[c.sample] && lat > HALF_W - 0.9 && lat < HALF_W + 1.6;
+      if (!(c.grind > 0) && c.speed > 24 * G.pace && G.go) { const p = (dip > 0.55 ? 9 * (dip - 0.4) : 0) + (kerb ? 4 : 0) + Math.max(0, top - 0.74) * 6.5 + (c.boosting ? 2.2 : 0); if (chance(dt * p)) { c.grind = 0.09 + Math.random() * Math.random() * 0.75; c.grindK = 0.35 + Math.random() * 0.45 + (dip > 0.55 ? 0.35 : 0) + (c.boosting ? 0.2 : 0); if (c.human && c.grind > 0.2) audio.sfx('scrape', c.grindK); } }
+      if (c.grind > 0) { c.grind -= dt; if (c.air < 0.06 && close > 0) fx.scrape(c, dt, Math.min(1.2, c.grindK) * (0.55 + 0.45 * Math.random()) * (dry ? 1 : 0.4) * (0.3 + 0.7 * close)); }
+      if (c.rub?.on > 0) { c.rub.on -= dt; if (close > 0) fx.rub(c, dt); }
+    }
+    if (c.damage > 45 && Math.random() < dt * (c.damage - 40) * 0.35) fx.damageSmoke(c.x - fxz, c.z - fzz, c.damage > 78, c.vx, c.vz);
     if (c.boosting && Math.random() < dt * 60) fx.glow.emit(c.x - fxz * 2.8, 0.5, c.z - fzz * 2.8, c.vx * 0.5, 0.5, c.vz * 0.5, 0.22, 1.3, 0.2, 0.2, 0.6, 1, 0.8);
   }
   const D = fx.dens, th = track.theme;
   for (const c of cars) {
     fx.y0 = c.y; c.rainLight = wx.wet > 0.5; c.wetness = wx.wet;
-    if (c.shifted) { if (c.human) audio.sfx('shift', 0.8); if (c.shifted > 0 || chance(0.4)) for (let i = 0; i < 5 * D; i++) fx.fire.emit(c.x - Math.sin(c.h) * 2.7, 0.6, c.z - Math.cos(c.h) * 2.7, c.vx * 0.7 - Math.sin(c.h) * 5, 0.5, c.vz * 0.7 - Math.cos(c.h) * 5, 0.13, 0.7, 1.3, 1, 1, 1, 0.8); c.shifted = 0; }
-    if (c.speed > 62 && c.dead <= 0 && chance(dt * 9 * D)) fx.sparks(c.x - Math.sin(c.h) * 2.4, c.z - Math.cos(c.h) * 2.4, 4, c.vx, c.vz);
+    if (c.shifted) { if (c.human) audio.sfx('shift', 0.8); if (c.shifted > 0 || chance(0.4)) for (let i = 0; i < 4 * D; i++) fx.fire.emit(c.x - Math.sin(c.h) * (2.55 + i * 0.16), 0.5, c.z - Math.cos(c.h) * (2.55 + i * 0.16), c.vx * 0.97, 0.3, c.vz * 0.97, 0.05 + Math.random() * 0.05, 0.62 - i * 0.09, 0.3, 1, 1, 1, 0.75); c.shifted = 0; }
   }
   fx.y0 = camState.y; if (track.vents && chance(dt * 9 * D)) { const v = pick(track.vents); fx.smoke.emit(v.x, v.y - fx.y0, v.z, 3, 5, 1, 7, 6, 22, 1, 1, 1, 0.32, -0.3, 0.2); }
   if (th.lava) for (let i = 0; i < 2; i++) if (chance(dt * 45 * D)) fx.glow.emit(camState.x + (Math.random() - 0.5) * 130, 0.5, camState.z + (Math.random() - 0.5) * 90, 2, 2.5 + Math.random() * 3, 1, 3.5, 0.35, 0.1, 5, 1.3, 0.2, 1, -0.6, 0.2);
@@ -844,7 +876,7 @@ function tick(dt, render = true) {
     if (G.state === 'finished' && T > 3) { showResults(); G.camT = 0; cam.shot = 0; snapCamera(); }
     if (G.state === 'race' && G.cfg.mode === 'elim' && (G.nextOut -= dt) <= 0) eliminate(); if (G.state === 'race' && G.cfg.mode === 'time' && G.humans[0]) ghostTick(G.humans[0]);
     acc += dt; while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
-    for (const c of cars) c.sync(dt, G.t); updateCamera(dt); updateEffects(dt); fx.update(dt); weather.update(dt, G.t, camState, track, () => audio.sfx('thunder', 1)); track.update(dt, G.t, ENV.uNight.value);
+    for (const c of cars) c.sync(dt, G.t); updateCamera(dt); updateEffects(dt); fx.update(dt, camera.position); weather.update(dt, G.t, camState, track, () => audio.sfx('thunder', 1)); track.update(dt, G.t, ENV.uNight.value);
     if (G.tun > 0.01) { weather.hemi.intensity *= 1 - 0.5 * G.tun; scene.environmentIntensity *= 1 - 0.55 * G.tun; } weather.rainMesh.visible = weather.snowMesh.visible = G.tun < 0.5;
     scene.fog.density = weather.cur.dens * (camState.low ? 1 : Math.min(1, 125 / camState.d)); const night = weather.cur.night, lights = night > 0.3; for (const c of cars) { c.beam.visible = lights && c.dead <= 0; c.beamMat.opacity = clamp((night - 0.3) * 0.45, 0, 0.32) * (camState.low ? 0.45 : 1); }
     sky.update(dt, G.t, camState, fx, weather.cur.rain < 0.3 && weather.cur.snow < 0.5 && night < 0.6); fx.smoke.light.value.setScalar(1 - clamp(night * 0.75 + (1 - weather.cur.sunI / 3) * 0.25, 0, 0.85) + weather.flick * 0.5);
@@ -854,7 +886,7 @@ function tick(dt, render = true) {
     if (inRace()) updateHud(dt); updateAudio();
   }
   const n = weather.cur.night, U = post.u, me = G.humans[0], lava = track.theme.lava; U.bloomK.value = 0.1 + n * 0.16 + (lava ? 0.05 : 0); post.pre.uniforms.thr.value = lerp(1.9, 0.85, Math.max(n, lava ? 0.6 : 0)); U.expo.value = weather.cur.expo; U.time.value = G.t; U.rain.value = weather.cur.rain * (G.state === 'race' ? 0.6 : 1); U.warm.value = lava ? 0.1 : weather.key === 'sunset' ? 0.25 : 0; U.hurt.value = me && G.state === 'race' ? Math.max(0, me.damage - 65) / 35 * (0.7 + 0.3 * Math.sin(G.t * 7)) : 0;
-  const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.scale.value = ps * (camState.low ? 0.8 : 1); fx.fire.scale.value = ps * (camState.low ? 0.7 : 1); fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
+  const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.mul.value = camState.low ? 0.9 : 1.1; fx.smoke.sunV.value.copy(weather.sunDir).transformDirection(camera.matrixWorldInverse); { const c = weather.cur.sun, m = Math.max(c.r, c.g, c.b, 0.01), k = clamp(weather.cur.sunI / 2.6, 0, 1); fx.smoke.warm.value.setRGB(lerp(0.8, c.r / m, k), lerp(0.84, c.g / m, k), lerp(0.9, c.b / m, k)); } fx.streaks.res.value.set(post.w, post.h); fx.fire.scale.value = ps * (camState.low ? 0.7 : 1); fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
   if (render) track.trim(camera, post.h);
   if (render) post.render(real, [track.flat, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, weather.sky, ...weather.weatherMeshes, ...all.map(c => c.ring), ...all.map(c => c.shade), ...(post.L.dryRefl ? [] : [...(track.crowd?.userData.parts || []), ...track.trees])], weather.cur.wet > 0.2 || (post.L.dryRefl && !lava));
 }
@@ -872,7 +904,7 @@ function governor(raw) {
   gov.avg += (raw - gov.avg) * 0.09; gov.t += raw / 1000; gov.fps += (1000 / raw - gov.fps) * 0.05; gov.ceilT += raw / 1000;
   if (save.settings.fps && gov.t % 0.5 < 0.02) $('fps').textContent = `${Math.round(gov.fps)} fps · ${LEVELS.indexOf(level()) + 1}/5 · ${post.w}×${post.h}`;
   $('fps').style.display = save.settings.fps ? 'block' : 'none';
-  if ($('tilt-bar') && G.sheet === 'settings') $('tilt-dot').style.left = 50 + tiltSteer() * 46 + '%';
+  if (G.sheet === 'settings') $('tilt-dot').style.left = 50 + tiltSteer() * 46 + '%'; calTick(Math.min(0.1, raw / 1000)); if (tiltLive() && G.state === 'race') $('t-dot').style.transform = `translateX(${(tiltSteer() * 50).toFixed(1)}%)`;
   if (!save.settings.hold60 || document.hidden || gov.t < (gov.avg > 24 ? 0.5 : 1.3)) return;
   if (gov.avg > 18.6) {
     gov.ceil = gov.scale - 0.05; gov.ceilT = 0;
@@ -889,6 +921,6 @@ async function boot() {
   await goHome(null, bar); tick(1 / 60, false);
   try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]); } catch {} // compile shaders off the main thread where supported
   bar(1.176); tick(1 / 60); $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 500); last = performance.now(); requestAnimationFrame(loop); voice.load(); tiltSetup(); { const l = [MONACO, ...CLASSICS.map(c => c.id), ...Object.values(CUPS).flatMap(c => c.rounds.map(r => r.seed))], next = () => { const s = l.shift(); if (!s) return; if (!inRace()) generateLayout(s); setTimeout(next, inRace() ? 2000 : 60); if (inRace()) l.unshift(s); }; setTimeout(next, 1500); } /* maps are worked out ahead, one at a time, so menus open at once */
-  window.apex = { tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV };
+  window.apex = { cal, calStart, calTick, tiltCal, tiltCentre, tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV };
 }
 boot();

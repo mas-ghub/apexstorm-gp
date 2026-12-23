@@ -34,7 +34,7 @@ export class Post {
         float a=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;float o=0.;float R=2.6;vec2 s=R/(-p.z*tanH*2.);
         for(int i=0;i<12;i++){float f=(float(i)+.5)/12.;float t=a+float(i)*2.4;vec3 v=P(vUv+vec2(cos(t),sin(t))*s*f)-p;float l=dot(v,v);
           o+=max(0.,dot(v,n)/sqrt(l+.0001)-.12)*smoothstep(R*R*1.6,0.,l);}
-        gl_FragColor=vec4(vec3(clamp(1.-o/12.*2.1,0.,1.)),1.);}`,
+        gl_FragColor=vec4(vec3(clamp(1.-o/12.*2.1*(1.-smoothstep(70.,170.,-p.z)),0.,1.)),1.);}`,
       { tD: { value: null }, tanH: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 } });
     this.u = {
       tS: { value: null }, tB: { value: null }, tA: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 }, bloomK: { value: 0.5 },

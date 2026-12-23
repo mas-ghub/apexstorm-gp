@@ -142,6 +142,7 @@ export class Audio {
     if (name === 'firework') { this.tone(500, 1700, t, 0.5, 'sine', 0.05); this.burst(t + 0.5, 0.9, 1600, 0.4, 'lowpass', null, 120); }
     if (name === 'roar') { this.burst(t, 2.6, 700, 0.5, 'bandpass', this.voiceBus, 1050); this.burst(t + 0.15, 2.2, 1900, 0.16, 'bandpass', this.voiceBus, 1200); }
     if (name === 'land') { this.burst(t, 0.16, 420, 0.7 * k, 'lowpass'); this.tone(85, 40, t, 0.16, 'sine', 0.6 * k); }
+    if (name === 'scrape') { this.burst(t, 0.16 + 0.1 * k, 5200, 0.13 * k, 'bandpass', null, 3000); this.burst(t, 0.12, 900, 0.1 * k, 'lowpass'); }
     if (name === 'cheer') this.burst(t, 2.4, 900, 0.35, 'bandpass', null, 700);
     if (name === 'style') this.tone(880, 1760, t, 0.12, 'triangle', 0.13);
     if (name === 'ui') this.tone(740, 1100, t, 0.08, 'triangle', 0.2);

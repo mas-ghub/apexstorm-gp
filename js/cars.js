@@ -418,7 +418,7 @@ export function collideWalls(c, track, onHit) {
     const lim = WALL - 0.9;
     if (Math.abs(off) <= lim) continue;
     const s = Math.sign(off), pen = Math.abs(off) - lim, nx = rx * s, nz = rz * s;
-    c.x -= nx * pen; c.z -= nz * pen;
+    c.x -= nx * pen; c.z -= nz * pen; if (c.speed > 12) { const r = c.rub ||= {}; r.x = x + nx * 0.85; r.z = z + nz * 0.85; r.nx = nx; r.nz = nz; r.k = Math.min(1, c.speed / 40); r.on = 0.05; }
     const vn = c.vx * nx + c.vz * nz;
     if (vn > 0) {
       if (c.human) { const e = Math.atan2(L.tx[i], L.tz[i]) - c.h, d = Math.atan2(Math.sin(e), Math.cos(e)); if (Math.abs(d) < 1.4) c.h += d * Math.min(0.3, vn * 0.02); } // glance off the wall instead of digging in
