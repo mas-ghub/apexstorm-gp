@@ -4,7 +4,9 @@ import { clamp } from './util.js';
 export class Audio {
   constructor() { this.ctx = null; this.muted = false; this.musicOn = true; }
 
-  unlock() {
+  // sound must never be the reason a button does nothing
+  unlock() { try { this.start(); } catch (e) { console.warn('audio', e); } }
+  start() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -14,6 +16,8 @@ export class Audio {
       this.out = ctx.createGain(); this.out.gain.value = this.master.gain.value; this.master.gain.value = 1;
       this.out.connect(comp).connect(ctx.destination);
       this.world = this.master; this.world.connect(this.out);
+      const rl = ctx.sampleRate * 1.3 | 0, ir = ctx.createBuffer(2, rl, ctx.sampleRate); for (let c = 0; c < 2; c++) { const q = ir.getChannelData(c); for (let i = 0; i < rl; i++) q[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 2.6) * (i < 400 ? 0 : 1); } // tunnel echo
+      const cv = ctx.createConvolver(); cv.buffer = ir; this.echo = ctx.createGain(); this.echo.gain.value = 0; this.world.connect(this.echo).connect(cv).connect(this.out);
       this.voiceBus = ctx.createGain(); this.voiceBus.gain.value = 1.5; this.voiceBus.connect(this.out);
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {} // iPad: play even with the silent switch on
       const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
@@ -72,6 +76,7 @@ export class Audio {
       this.set(e.amp.gain, c.vol);
       if (e.pan.pan) this.set(e.pan.pan, clamp(c.pan, -1, 1));
     });
+    this.set(this.echo.gain, (s.tunnel || 0) * 0.55, 0.12);
     this.set(this.screech.amp.gain, s.screech);
     this.set(this.screech.f.frequency, 1400 + s.screech * 1500);
     this.set(this.wind.amp.gain, s.wind);
@@ -122,7 +127,8 @@ export class Audio {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(out || this.master); s.start(t, Math.random()); s.stop(t + dur + 0.02);
   }
-  sfx(name, k = 1) {
+  sfx(name, k = 1) { try { this.play(name, k); } catch (e) { console.warn('audio', e); } }
+  play(name, k) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     if (name === 'crash') { this.burst(t, 0.28, 2200, 0.55 * k, 'lowpass', null, 200); this.tone(130, 45, t, 0.2, 'square', 0.25 * k); this.burst(t + 0.02, 0.12, 4500, 0.2 * k, 'bandpass'); }

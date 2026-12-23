@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { clamp } from './util.js';
 
 // live environment values shared by every material, so shaders compile once per session
-export const ENV = { uNight: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0 }, uVox: { value: 0 }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 } };
+export const ENV = { uNight: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0 }, uVox: { value: 0 }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uHalf: { value: 8.5 }, uTunR: { value: new THREE.Vector2(1e6, 1e6) }, uCut: { value: new THREE.Vector4() }, uRoof: { value: 0 } };
 export const NOISE = `float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
 float cloud(vec2 p,float t){return smoothstep(.46,.72,vn(p*.011+t*vec2(.022,.009))*.68+vn(p*.031+t*vec2(.03,.02))*.32);}
@@ -17,12 +17,15 @@ export function patch(mat, key, uniforms, edit) {
 }
 export const swap = (src, pairs) => { for (const [a, b] of pairs) { if (!src.includes(a)) throw new Error('shader hook missing: ' + a); src = src.replace(a, b); } return src; };
 
-export const PLAIN = 0, GLASSWALL = 1, TILES = 2, METAL = 3, NEON = 4, WOOD = 5, WINDOWS = 6, GLASS = 7, CONCRETE = 8, SOLAR = 9, FABRIC = 10, LAMP = 11;
+export const PLAIN = 0, GLASSWALL = 1, TILES = 2, METAL = 3, NEON = 4, WOOD = 5, WINDOWS = 6, GLASS = 7, CONCRETE = 8, SOLAR = 9, FABRIC = 10, LAMP = 11, FACADE = 12, ROOF = 13, ROOFLAMP = 14, RAIL = 15;
 
 const archFrag = `
 int m=int(vMt+.5);vec3 nL=normalize(vLn);float aR=.82,aM=0.;vec3 aE=vec3(0.);bool flatUp=abs(nL.y)>.9;
 vec3 T=flatUp?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),nL));vec2 q=flatUp?vLp.xz:vec2(dot(vLp,T),vLp.y);
-if(uVox>.5){if(m==1||m==6||m==2||m==5||m==8||m==9)m=0;}
+if(uVox>.5){if(m==1||m==6||m==2||m==5||m==8||m==9||m==12)m=0;}
+if(m==13)m=uVox>.5?0:8;
+if(m==14)m=4;
+if(m==15)m=3;
 if((m==1||m==6)&&abs(nL.y)<.5){
   vec2 cs=m==1?vec2(2.1,3.1):vec2(2.7,3.),lo=m==1?vec2(.045,.08):vec2(.25,.26),hi=m==1?vec2(.955,.95):vec2(.75,.8);
   vec2 g=q/cs,id=floor(g),f=fract(g),aw=fwidth(g)+1e-4;vec2 e=smoothstep(lo-aw,lo+aw,f)*(1.-smoothstep(hi-aw,hi+aw,f));
@@ -38,6 +41,18 @@ if((m==1||m==6)&&abs(nL.y)<.5){
     float cross1=max(smoothstep(.02+aw.x,.02,abs(f.x-.5)),smoothstep(.015+aw.y,.015,abs(f.y-.56)));win*=1.-cross1*.9*(1.-far);}
   diffuseColor.rgb=mix(diffuseColor.rgb,glass+room*lit*.18,win);aR=mix(.7,.07,win);aM=win*(m==1?.62:.25);aE=room*lit*win*(.06+uNight*(m==1?1.25:1.6));
 }
+else if(m==12&&abs(nL.y)<.5){
+  vec2 cs=vec2(2.75,3.1),g=q/cs-vec2(0.,.5),id=floor(g),f=fract(g),aw=fwidth(g)+1e-4;float far=smoothstep(.3,.75,max(aw.x,aw.y)),ax=abs(f.x-.5);
+  float win=smoothstep(.17+aw.x,.17,ax)*smoothstep(.1-aw.y,.1,f.y)*(1.-smoothstep(.8-aw.y,.8,f.y+max(0.,ax-.05)*.5)),r=h2(id+floor(vSeed*97.)*3.+floor(nL.xz*5.)),lit=step(.56-uNight*.12,r);
+  vec3 wall=diffuseColor.rgb*(.93+.12*vn(q*1.1));wall*=1.-.13*smoothstep(.028+aw.y,.028,f.y);float fr=smoothstep(.205+aw.x,.205,ax)*step(.07,f.y)*step(f.y,.85);wall=mix(wall,vec3(.93,.91,.85),fr*(1.-far));
+  float open1=step(.18,fract(r*7.3)),sh=smoothstep(.2-aw.x,.2,ax)*(1.-smoothstep(.355-aw.x,.355,ax))*smoothstep(.1-aw.y,.1,f.y)*(1.-smoothstep(.8-aw.y,.8,f.y));float sp=fract(vSeed*7.7);
+  vec3 sc=sp<.3?vec3(.10,.22,.16):sp<.5?vec3(.16,.27,.38):sp<.68?vec3(.52,.55,.55):sp<.84?vec3(.30,.20,.13):vec3(.62,.66,.60);sc*=.8+.35*step(.45,fract(f.y*13.))*(1.-far)+.1*far;
+  vec3 room=mix(vec3(1.,.74,.42),vec3(1.,.9,.7),fract(r*17.));vec3 gl=mix(vec3(.05,.075,.095),vec3(.2,.29,.36),smoothstep(.2,.8,f.y)*.6);gl=mix(gl,vec3(.82,.8,.74),smoothstep(.075+aw.x,.075,ax-.1)*step(.1,ax)*.35*(1.-far));
+  float bar=max(smoothstep(.012+aw.x,.012,ax),smoothstep(.014+aw.y,.014,abs(f.y-.62)))*(1.-far);
+  vec3 c0=mix(wall,sc,sh*mix(1.,.55,far)*.96);float shut=(1.-open1)*(1.-uNight*.4);c0=mix(c0,gl,win);c0=mix(c0,vec3(.9,.88,.82),win*bar*.9);c0=mix(c0,sc*1.05,win*shut*(1.-far*.5));
+  float rail=step(.07,f.y)*(1.-smoothstep(.36-aw.y,.36,f.y))*smoothstep(.4+aw.x,.4,ax),ir=max(smoothstep(.14,.2,abs(fract(f.x*19.)-.5)-.24),max(step(.335,f.y),step(f.y,.09)));c0=mix(c0,vec3(.05,.055,.06),rail*mix(ir,.35,smoothstep(.02,.05,aw.x))*(1.-far)*step(.5,fract(sp*3.+id.y*.5)));
+  float w2=win*(1.-shut)*(1.-bar);diffuseColor.rgb=c0;aR=mix(.82,.08,w2);aM=w2*.3;aE=room*lit*w2*(.03+uNight*1.5);
+}
 else if(m==2){float s=q.y*2.4,row=floor(s);vec2 w=vec2(fract(q.x*2.1+.5*mod(row,2.)),fract(s));float fw=smoothstep(.5,.1,fwidth(s));diffuseColor.rgb*=mix(1.,(.62+.38*w.y)*(.82+.18*sin(w.x*3.14))*(.8+.35*h2(vec2(floor(q.x*2.1+.5*mod(row,2.)),row))),fw);aR=.72;}
 else if(m==3){aM=.88;aR=.3+.15*vn(q*2.);}
 else if(m==4){aE=diffuseColor.rgb*(.55+uNight*3.2);aR=.4;}
@@ -51,17 +66,23 @@ else diffuseColor.rgb*=.9+.18*vn(vLp.xz*1.7+vLp.y*1.3);
 if(m!=4&&m!=11){float up=smoothstep(.35,.75,normalize(vWn).y);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9,.94,1.),up*uSnow*.92);aR=mix(aR,aR*.45,uWet*up);diffuseColor.rgb*=1.-uWet*.18*up;}
 `;
 const std = o => new THREE.MeshStandardMaterial(o);
-export const ARCH = patch(std({ vertexColors: true, side: THREE.DoubleSide }), 'arch', ENV, sh => {
-  sh.vertexShader = 'attribute float mt;varying float vMt,vSeed;varying vec3 vLp,vLn,vLv,vWn;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', `#include <begin_vertex>
+// buildings between the camera and your car dissolve, and tunnel roofs lift off when seen from above
+const cutFrag = `#include <clipping_planes_fragment>
+{float d0=h2(floor(gl_FragCoord.xy)*.731+.37);if(vMt>12.5&&vMt<14.5&&d0<uRoof)discard;if(vMt>14.5&&uVox<.5){float bx=fract(dot(vLp,abs(vLn.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.))*1.9),fw=fwidth(vLp.x+vLp.z)*1.9;if(fw<.35?abs(bx-.5)>.075+fw*.4:d0>.24)discard;}if(uCut.w>0.){vec3 a=uCut.xyz-cameraPosition,b=vWq-cameraPosition;float t=dot(b,a)/dot(a,a),l=length(b-a*t);if(t>.02&&t<.985&&vWq.y>uCut.y+1.2&&d0<smoothstep(uCut.w,uCut.w*.72,l))discard;}}`;
+const arch = cut => patch(std({ vertexColors: true, side: THREE.DoubleSide }), cut ? 'archcut' : 'arch', ENV, sh => {
+  sh.vertexShader = (cut ? 'varying vec3 vWq;\n' : '') + 'attribute float mt;varying float vMt,vSeed;varying vec3 vLp,vLn,vLv,vWn;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', `#include <begin_vertex>
     mat4 IM=modelMatrix;
     #ifdef USE_INSTANCING
     IM=modelMatrix*instanceMatrix;
     #endif
-    vMt=mt;vLp=position;vLn=normal;vWn=mat3(IM)*normal;vec3 wq=(IM*vec4(position,1.)).xyz;vec3 tc=cameraPosition-wq;vLv=vec3(dot(tc,IM[0].xyz),dot(tc,IM[1].xyz),dot(tc,IM[2].xyz));vSeed=fract(IM[3].x*.137+IM[3].z*.0713);`]]);
+    vMt=mt;vLp=position;vLn=normal;vWn=mat3(IM)*normal;vec3 wq=(IM*vec4(position,1.)).xyz;${cut ? 'vWq=wq;' : ''}vec3 tc=cameraPosition-wq;vLv=vec3(dot(tc,IM[0].xyz),dot(tc,IM[1].xyz),dot(tc,IM[2].xyz));vSeed=fract(IM[3].x*.137+IM[3].z*.0713);`]]);
   sh.fragmentShader = 'uniform float uNight,uSnow,uWet,uVox;varying float vMt,vSeed;varying vec3 vLp,vLn,vLv,vWn;\n' + NOISE + swap(sh.fragmentShader, [
+    ...(cut ? [['#include <clipping_planes_fragment>', cutFrag]] : []),
     ['#include <color_fragment>', '#include <color_fragment>' + archFrag], ['#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=aR;'],
     ['#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=aM;'], ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=aE;']]);
+  if (cut) sh.fragmentShader =  'uniform vec4 uCut;uniform float uRoof;varying vec3 vWq;\n' + sh.fragmentShader;
 });
+export const ARCH = arch(false), ARCHC = arch(true);
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), C = new THREE.Color();
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _nm = new THREE.Matrix3();
@@ -94,7 +115,7 @@ export class Kit {
     return this;
   }
   // boxes sit on y (their base), centred in x and z
-  box(w, h, d, x, y, z, c, mt = 0, o = {}) { return this.geo(o.b === 0 || mt === GLASSWALL || mt === WINDOWS ? new THREE.BoxGeometry(w, h, d) : chamfer(w, h, d, o.b ?? 0.08), c, mt, x, y + h / 2, z, o.ry, o.rx, o.rz); }
+  box(w, h, d, x, y, z, c, mt = 0, o = {}) { return this.geo(o.b === 0 || mt === GLASSWALL || mt === WINDOWS || mt === FACADE ? new THREE.BoxGeometry(w, h, d) : chamfer(w, h, d, o.b ?? 0.08), c, mt, x, y + h / 2, z, o.ry, o.rx, o.rz); }
   cyl(r1, r2, h, x, y, z, c, mt = 0, seg = 18, o = {}) { return this.geo(new THREE.CylinderGeometry(r2, r1, h, seg, 1, !!o.open), c, mt, x, y + h / 2, z, o.ry, o.rx, o.rz, o.flat); }
   dome(r, x, y, z, c, mt = 0, k = 1, part = 0.5) { const g = new THREE.SphereGeometry(r, 22, 10, 0, Math.PI * 2, 0, Math.PI * part); g.scale(1, k, 1); return this.geo(g, c, mt, x, y, z); }
   lathe(pts, x, y, z, c, mt = 0, seg = 26, o = {}) { return this.geo(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg), c, mt, x, y, z, o.ry, 0, 0, o.flat); }
@@ -150,7 +171,7 @@ export function voxelize(src, size, o = {}) {
       const k = Math.floor((x - x0) / size) + nx * (Math.floor((y - y0) / size) + ny * Math.floor((z - z0) / size));
       let q = id[k]; if (!q) { q = id[k] = R.length; R.push(0); G.push(0); B.push(0); T.push(mt); ct.push(0); UV.push(U ? U[v * 2] : 0, U ? U[v * 2 + 1] : 0); }
       let r = 0.7, gg = 0.7, bb = 0.7; if (K) { r = K[t]; gg = K[t + 1]; bb = K[t + 2]; }
-      if ((mt === GLASSWALL || mt === WINDOWS) && Math.abs(N[t + 1]) < 0.5) { const w = hx ? z : x, cx = mt === 1 ? 2.1 : 2.7, fu = w / cx - Math.floor(w / cx), fv = y / 3.05 - Math.floor(y / 3.05); if (fu > 0.22 && fu < 0.82 && fv > 0.25 && fv < 0.85) { const l = vhash(Math.floor(w / cx), Math.floor(y / 3.05), hx ? 5 : 9) > 0.5; r = l ? 1 : 0.12; gg = l ? 0.78 : 0.25; bb = l ? 0.4 : 0.36; T[q] = l ? LAMP : GLASS; } }
+      if ((mt === GLASSWALL || mt === WINDOWS || mt === FACADE) && Math.abs(N[t + 1]) < 0.5) { const w = hx ? z : x, cx = mt === 1 ? 2.1 : 2.7, fu = w / cx - Math.floor(w / cx), fv = y / 3.05 - Math.floor(y / 3.05); if (fu > 0.22 && fu < 0.82 && fv > 0.25 && fv < 0.85) { const l = vhash(Math.floor(w / cx), Math.floor(y / 3.05), hx ? 5 : 9) > 0.5; r = l ? 1 : 0.12; gg = l ? 0.78 : 0.25; bb = l ? 0.4 : 0.36; T[q] = l ? LAMP : GLASS; } }
       R[q] += r; G[q] += gg; B[q] += bb; ct[q]++;
     }
   }

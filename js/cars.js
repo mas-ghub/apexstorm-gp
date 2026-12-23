@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, canvasTex, radialTex, lerp } from './util.js';
-import { ENV, patch, swap, voxelize } from './kit.js';
+import { ENV, NOISE, patch, swap, voxelize } from './kit.js';
 import { HALF_W, WALL } from './track.js';
 
 export const TEAMS = [
@@ -78,20 +78,58 @@ function rearWingGeo() {
   const G = [[aero(0.52, 0.36, 0.86, -2.24, 0.16, { rise: 0.05 }), PAINT], [aero(0.52, 0.2, 0.965, -2.53, 0.55, { rise: 0.05 }), ACC]]; for (const s of [-1, 1]) { G.push([plate([[-2.12, 0.5], [-2.14, 1.0], [-2.24, 1.1], [-2.72, 1.12], [-2.76, 0.86], [-2.6, 0.62], [-2.58, 0.36], [-2.36, 0.34]], 0.022, s * 0.525), PAINT], [decal(0.3, 0.22, s * 0.538, 0.92, -2.44, 0, s * Math.PI / 2), NUM], [tube([[s * 0.09, 0.42, -2.3], [s * 0.09, 0.8, -2.18], [s * 0.09, 0.95, -2.3]], 0.018, 14, 6), CARBON]); for (let i = 0; i < 4; i++) G.push([box(0.026, 0.012, 0.2, s * 0.526, 0.44 + i * 0.045, -2.46), BLACK]); } return fuse(G);
 }
 const tintGeo = (g, hex, k = 1) => { if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i)); const c = new THREE.Color(hex), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r * k, c.g * k, c.b * k], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-function wheelGeo(w) {
-  const h = w / 2, R = RF, pts = [[0.27, -h * 0.94], [0.33, -h], [0.41, -h * 0.98], [0.452, -h * 0.84], [0.468, -h * 0.6], [R, 0], [0.468, h * 0.6], [0.452, h * 0.84], [0.41, h * 0.98], [0.33, h], [0.27, h * 0.94]]; const L = [], ty = new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(26), 40); ty.rotateZ(Math.PI / 2); L.push(tintGeo(ty, 0x17181b));
+// mt on a wheel: 0 rim, 1 front tyre, 2 rear tyre, 3 brake disc
+const markGeo = (g, mt) => { g.setAttribute('mt', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(mt), 1)); return g; };
+function wheelGeo(w, kind) {
+  const h = w / 2, L = [], add = (g, hex, k = 1, mt = 0) => L.push(markGeo(tintGeo(g, hex, k), mt)), side = [[0.268, 0.8], [0.276, 0.93], [0.305, 0.99], [0.35, 1.02], [0.4, 1.005], [0.436, 0.95], [0.457, 0.87], [0.4665, 0.78]];
+  // tread with four deep grooves cut right round it, so they show in the outline
+  const pts = side.map(([r, x]) => [r, -x * h]); for (const c of [-0.51, -0.17, 0.17, 0.51]) { const x = c * h, g = kind === 1 ? 0.0095 : 0.011; pts.push([RF, x - g * 1.5], [RF - 0.019, x - g], [RF - 0.019, x + g], [RF, x + g * 1.5]); } side.slice().reverse().forEach(([r, x]) => pts.push([r, x * h]));
+  const ty = new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 44); ty.rotateZ(Math.PI / 2); add(ty, 0x141517, 1, kind);
   for (const s of [-1, 1]) {
-    const dish = new THREE.LatheGeometry([[0.285, h * 0.93], [0.27, h * 0.8], [0.255, h * 0.52], [0.1, h * 0.44], [0.001, h * 0.5]].map(p => new THREE.Vector2(...p)), 32); dish.rotateZ(-s * Math.PI / 2); L.push(tintGeo(dish, 0x24272c)); const lip = new THREE.TorusGeometry(0.278, 0.011, 7, 40); lip.rotateY(Math.PI / 2); lip.translate(s * h * 0.93, 0, 0); L.push(tintGeo(lip, 0xc9d0d8));
-    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, sp = new THREE.BoxGeometry(0.03, 0.2, 0.026); sp.translate(0, 0.165, 0); sp.rotateX(a); sp.translate(s * h * 0.66, 0, 0); L.push(tintGeo(sp, 0x9aa3ad)); } const nut = new THREE.CylinderGeometry(0.036, 0.05, 0.07, 6); nut.rotateZ(Math.PI / 2); nut.translate(s * h * 0.7, 0, 0); L.push(tintGeo(nut, s > 0 ? 0xd02020 : 0x2060d0));
-    for (const [a0, a1] of [[0.25, 1.35], [Math.PI + 0.25, Math.PI + 1.35]]) { const t = new THREE.TorusGeometry(0.375, 0.017, 4, 22, a1 - a0); t.rotateZ(a0); t.scale(1, 1, 0.35); t.rotateY(Math.PI / 2); t.translate(s * (h * 0.995), 0, 0); L.push(tintGeo(t, 0xff2a22, 1.2)); }
+    const dish = new THREE.LatheGeometry([[0.272, h * 0.8], [0.272, h * 0.9], [0.262, h * 0.9], [0.252, h * 0.74], [0.247, h * 0.2]].map(p => new THREE.Vector2(...p)), 36); dish.rotateZ(-s * Math.PI / 2); add(dish, 0x30343a);
+    const lip = new THREE.TorusGeometry(0.267, 0.0085, 6, 40); lip.rotateY(Math.PI / 2); lip.translate(s * h * 0.905, 0, 0); add(lip, 0xdfe5ea);
+    for (let i = 0; i < 9; i++) for (const q of [-1, 1]) { const sp = new THREE.CylinderGeometry(0.0085, 0.013, 0.215, 5); sp.scale(1, 1, 1.5); sp.rotateX(q * 0.17); sp.translate(0, 0.158, q * 0.024); sp.rotateX(i / 9 * Math.PI * 2); sp.translate(s * h * 0.74, 0, 0); add(sp, 0xaeb6bf); }
+    const hub = new THREE.CylinderGeometry(0.05, 0.075, 0.06, 18); hub.rotateZ(-s * Math.PI / 2); hub.translate(s * h * 0.74, 0, 0); add(hub, 0x3a3f46); const nut = new THREE.CylinderGeometry(0.026, 0.034, 0.07, 6); nut.rotateZ(-s * Math.PI / 2); nut.translate(s * h * 0.86, 0, 0); add(nut, s > 0 ? 0xd02020 : 0x2060d0);
+    const disc = new THREE.RingGeometry(0.1, 0.212, 36, 1); disc.rotateY(s * Math.PI / 2); disc.translate(s * h * 0.42, 0, 0); add(disc, 0x2a2827, 1, 3);
   } return mergeGeometries(L.map(g => { g.clearGroups(); return g; }));
 }
 const geoCache = {};
 function carGeos(style) {
-  if (geoCache[style]) return geoCache[style]; const real = geoCache.real ||= { body: bodyGeo(), front: frontWingGeo(), rear: rearWingGeo(), wf: wheelGeo(WF), wr: wheelGeo(WR) }; if (style === 'real') return real;
+  if (geoCache[style]) return geoCache[style]; const real = geoCache.real ||= { body: bodyGeo(), front: frontWingGeo(), rear: rearWingGeo(), wf: wheelGeo(WF, 1), wr: wheelGeo(WR, 2) }; if (style === 'real') return real;
   const o = { jitter: 0.6 }; return geoCache[style] = { body: voxelize(real.body, 0.105, o), front: voxelize(real.front, 0.105, o), rear: voxelize(real.rear, 0.105, o), wf: voxelize(real.wf, 0.095, o), wr: voxelize(real.wr, 0.095, o) };
 }
-export const wheelMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.18 });
+let sideTex;
+const TREAD = `
+float ringA=atan(P1.z,P1.y)/6.28318,rr=length(P1.yz),hw=vMt<1.5?.21:.27,ax=P1.x/hw,ts=1.-uSpin;tyR=.5;tyM=.85;tyE=vec3(0.);
+if(vMt>2.5){float hole=step(.72,fract(ringA*30.+rr*9.))*step(.13,rr)*step(rr,.2);diffuseColor.rgb=mix(vec3(.07,.065,.06),vec3(.01),hole*ts);tyM=.3;tyR=.5;tyE=vec3(2.6,.5,.06)*uHot*uHot*(1.-hole*.6*ts)*smoothstep(.09,.16,rr);}
+else if(vMt>.5){tyM=0.;
+  float crown=smoothstep(.452,.458,rr)*smoothstep(.83,.8,abs(ax)),bl=0.,a=abs(ax);
+  if(uVox>.5){float lug=step(.5,fract(ringA*13.+step(0.,ax)*.5));diffuseColor.rgb=vec3(.022)*mix(1.,lug*1.9+.35,mix(.35,1.,ts)*step(.4,rr));tyR=.85;if(rr<.42&&rr>.3)diffuseColor.rgb=mix(diffuseColor.rgb,uBand,step(.78,fract(ringA*2.+.1))*.8);}
+  else{
+    float rib=a<.17?0.:a<.51?1.:2.,aw=max(fwidth(ringA*40.),.0001)*step(fwidth(ringA),.4);
+    float dry=rib<.5?fract(ringA*30.+ax*1.6):rib<1.5?fract(ringA*30.-a*2.2+.3):fract(ringA*30.+a*1.1+.6),wt=fract(ringA*22.-a*1.7+(ax>0.?.5:0.)),cut=mix(.085+.05*step(1.5,rib),.27,uTread);
+    float p=mix(dry,wt,step(.5,uTread));p=min(p,1.-p)*2.;bl=1.-smoothstep(cut-aw*1.3,cut+aw*1.3,p);bl=mix(bl,cut,clamp(uSpin*1.15+smoothstep(.6,1.6,aw),0.,1.));bl*=mix(1.,smoothstep(.0,.03,abs(a-.0)),0.);
+    float gr=crown*max(bl,1.-smoothstep(.4535,.463,rr));tyH=-gr*.011*ts;float worn=vn(vec2(ringA*90.,ax*7.))*.5+vn(vec2(ringA*7.,ax*22.))*.5;
+    diffuseColor.rgb=mix(vec3(.030,.030,.032),vec3(.058,.056,.054),crown*worn);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.0045),gr*.93);tyR=mix(.62,.84,crown*(.5+.5*worn));
+    if(rr<.452&&a>.85){vec2 q=P1.yz/.94;if(P1.x<0.)q.y=-q.y;q=vec2(-q.y,q.x);float al=texture2D(uSide,q+.5).a*mix(1.,.55,uSpin);diffuseColor.rgb=mix(diffuseColor.rgb,uBand,al);float rg=smoothstep(.0022,.0,abs(rr-.432))+smoothstep(.0022,.0,abs(rr-.3));diffuseColor.rgb+=.025*rg;}
+  }}
+else{diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.125,.135),uSpin*.55);tyR=.28;}
+`;
+function wheelMaterial() { // one per car, all sharing a single compiled shader
+  sideTex ||= canvasTex(1024, 1024, g => {
+    g.clearRect(0, 0, 1024, 1024); g.translate(512, 512); const word = (t, a0, sz, rad, gap) => { g.font = `900 ${sz}px "Anybody",system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; [...t].forEach((c, i) => { g.save(); g.rotate(a0 + (i - (t.length - 1) / 2) * gap); g.translate(0, -rad); g.fillText(c, 0, 0); g.restore(); }); };
+    word('NIMBUS', 0, 92, 396, 0.215); word('NIMBUS', Math.PI, 92, 396, 0.215); g.strokeStyle = '#fff'; g.lineWidth = 15; g.lineCap = 'round'; for (const a of [0, Math.PI]) { g.beginPath(); g.arc(0, 0, 396, a - 0.62, a + 0.62); g.stroke(); }
+  }); sideTex.userData.shared = true;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), u = m.userData.u = { uSpin: { value: 0 }, uHot: { value: 0 }, uTread: { value: 0 }, uBand: { value: new THREE.Color(0xff2a22) }, uSide: { value: sideTex } };
+  return patch(m, 'wheel', { ...u, uVox: ENV.uVox }, sh => {
+    sh.vertexShader = 'attribute float mt;varying float vMt;varying vec3 vL;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', '#include <begin_vertex>\nvMt=mt;vL=position;']]);
+    sh.fragmentShader = 'uniform float uSpin,uHot,uTread,uVox;uniform vec3 uBand;uniform sampler2D uSide;varying float vMt;varying vec3 vL;\n' + NOISE + swap(sh.fragmentShader, [
+      ['#include <color_fragment>', '#include <color_fragment>\nfloat tyR,tyM,tyH=0.;vec3 tyE;vec3 P1=uVox>.5?(floor(vL/.095)+.5)*.095:vL;' + TREAD],
+      ['#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=tyR;'], ['#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=tyM;'], ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=tyE;'],
+      ['#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(vMt>.5&&vMt<2.5&&uVox<.5){vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),r1=cross(dy,normal),r2=cross(normal,dx);float d=dot(dx,r1);vec3 gd=sign(d)*(dFdx(tyH)*r1+dFdy(tyH)*r2);normal=normalize(abs(d)*normal-gd);}']]);
+  });
+}
+const BANDS = [0xff2a22, 0xffc814, 0xf2f2f2];
 function carMat(t, numTex, pat, soft) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide }), u = m.userData.u = { uP: { value: new THREE.Color(t.a) }, uA: { value: new THREE.Color(t.b) }, uPat: { value: pat }, uRain: { value: 0.3 }, uNum: { value: numTex }, uN: { value: soft } };
   patch(m, 'car', { ...u, uVox: ENV.uVox }, sh => {
@@ -184,7 +222,7 @@ export class Car {
     const t = this.team, numTex = canvasTex(128, 128, g => { g.fillStyle = '#fff'; g.beginPath(); g.roundRect(8, 14, 112, 100, 26); g.fill(); g.fillStyle = '#0c0e12'; g.font = '800 74px "Anybody",system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.num, 64, 69); });
     this.mat = carMat(t, numTex, this.idx % 8, this.soft.u); this.debrisMat = new THREE.MeshStandardMaterial({ color: t.a, roughness: 0.3, metalness: 0.4 });
     const mk = () => { const m = new THREE.Mesh(new THREE.BufferGeometry(), this.mat); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.body.add(m); return m; };
-    this.shell = mk(); this.frontWing = mk(); this.rearWing = mk(); this.wheels = [];
+    this.shell = mk(); this.frontWing = mk(); this.rearWing = mk(); this.wheels = []; const wheelMat = this.wheelMat = wheelMaterial(); this.uW = wheelMat.userData.u; this.hot = 0;
     for (const [x, z] of [[-TX[0], AX[0]], [TX[0], AX[0]], [-TX[1], AX[1]], [TX[1], AX[1]]]) { const steer = new THREE.Group(), m = new THREE.Mesh(new THREE.BufferGeometry(), wheelMat); m.castShadow = true; steer.add(m); steer.position.set(x, RF, z); this.group.add(steer); this.wheels.push({ steer, spin: m, x, z }); }
     this.setStyle('real');
     // headlight beams, ERS flame, identity ring
@@ -204,8 +242,12 @@ export class Car {
     this.flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, color: 0xffffff }));
     this.flame.position.set(0, 0.52, -2.75); this.flame.visible = false; this.group.add(this.flame);
     // soft ground shadow, so cars sit on the road even when the big shadow map is only refreshed now and then
-    shadeTex ||= canvasTex(128, 256, g => { g.clearRect(0, 0, 128, 256); g.shadowColor = '#000'; g.shadowBlur = 16; g.shadowOffsetX = 400; g.fillStyle = '#000'; const r = (x, y, w, h) => { g.fillRect(x - 400, y, w, h); }; for (let k = 0; k < 2; k++) { r(46, 34, 36, 190); r(28, 82, 72, 96); r(24, 16, 80, 16); r(34, 222, 60, 16); r(20, 50, 22, 34); r(86, 50, 22, 34); r(16, 190, 26, 34); r(86, 190, 26, 34); } }); shadeTex.userData.shared = true;
-    this.shadeMat = new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }); this.shade = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 7).rotateX(-Math.PI / 2), this.shadeMat); this.shade.renderOrder = 2; this.group.add(this.shade);
+    shadeTex ||= canvasTex(192, 448, g => { // 64 pixels to the metre, rear of the car at the top
+      g.clearRect(0, 0, 192, 448); g.shadowColor = g.fillStyle = '#000'; g.shadowOffsetX = 500; const r = (x, z, w, l) => g.fillRect(96 + (x - w / 2) * 64 - 500, 224 + (z - l / 2) * 64, w * 64, l * 64);
+      g.globalAlpha = 0.72; g.shadowBlur = 15; r(0, -0.35, 1.72, 2.6); r(0, 1.6, 0.42, 2.6); g.shadowBlur = 9; r(0, 2.8, 1.8, 0.34); r(0, -2.35, 0.95, 0.55); r(0, -1.8, 0.6, 1);
+      g.globalAlpha = 1; for (const [x, z, w] of [[0.87, -1.74, 0.5], [0.9, 1.84, 0.38]]) for (const s of [-1, 1]) { g.shadowBlur = 12; r(x * s, z, w, 0.62); g.shadowBlur = 5; r(x * s, z, w, 0.42); r(x * s, z, w, 0.3); } });
+    shadeTex.userData.shared = true;
+    this.shadeMat = new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }); this.shade = new THREE.Mesh(new THREE.PlaneGeometry(3, 7).rotateX(-Math.PI / 2), this.shadeMat); this.shade.renderOrder = 2; this.group.add(this.shade);
     const ring = new THREE.RingGeometry(3.3, 3.5, 56); ring.rotateX(-Math.PI / 2); ring.translate(0, 0.16, 0);
     this.ring = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: t.a, transparent: true, opacity: 0.55, depthWrite: false }));
     this.ring.visible = false; this.group.add(this.ring);
@@ -220,7 +262,7 @@ export class Car {
     this.repair();
     this.sync(0);
   }
-  setStyle(style) { if (this.style === style) return; this.style = style; const G = carGeos(style); this.shell.geometry = G.body; this.frontWing.geometry = G.front; this.rearWing.geometry = G.rear; this.wheels.forEach((w, i) => { w.spin.geometry = i < 2 ? G.wf : G.wr; }); }
+  setStyle(style) { if (this.style === style) return; this.style = style; const G = carGeos(style); this.shell.geometry = G.body; this.frontWing.geometry = G.front; this.rearWing.geometry = G.rear; this.wheels.forEach((w, i) => { const g = w.spin.geometry = i < 2 ? G.wf : G.wr; if (!g.boundingBox) g.computeBoundingBox(); w.r = g.boundingBox.max.y; }); }
   setLivery(l) { const u = this.mat.userData.u; u.uP.value.setHex(l.a); u.uA.value.setHex(l.b); u.uPat.value = l.pat; this.debrisMat.color.setHex(l.a); }
   repair() {
     this.damage = 0; this.soft.reset(); this.soft.awake = 0.1;
@@ -288,14 +330,19 @@ export class Car {
 
   // follow the road up and down; crests taken fast enough really do launch the car
   ground(track, dt) {
-    const L = track.L, i = this.sample, g = track.roadY(i, this.x, this.z), al = (this.vx * L.tx[i] + this.vz * L.tz[i]), rate = L.slope[i] * al; this.slope = L.slope[i] * (Math.sin(this.h) * L.tx[i] + Math.cos(this.h) * L.tz[i]);
+    this.trk = track;     const L = track.L, i = this.sample, g = track.roadY(i, this.x, this.z), al = (this.vx * L.tx[i] + this.vz * L.tz[i]), rate = L.slope[i] * al; this.slope = L.slope[i] * (Math.sin(this.h) * L.tx[i] + Math.cos(this.h) * L.tz[i]);
     this.vy -= 14 * dt; this.y += this.vy * dt; this.landed = 0; if (this.y <= g) { if (this.air > 0.35) this.landed = rate - this.vy; this.y = g; this.vy = rate; } if (this.y > g + 6) this.y = g; this.air = this.y - g;
   }
   sync(dt, t = 0) {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
-    this.group.position.set(this.x, this.y + 0.02, this.z);
-    this.pitch = lerp(this.pitch || 0, clamp(-this.slope - (this.air > 0.15 ? -0.05 : 0), -0.3, 0.3), 0.25);
-    this.group.rotation.set(this.pitch, this.h, 0, 'YXZ');
+    // every tyre stands on the surface that is drawn under it; the chassis settles across the four of them
+    const T = this.trk, gy = this.gy ||= [0, 0, 0, 0]; let up = this.y + 0.07, pt = -this.slope, rl = 0;
+    if (T && this.dead <= 0 && T.kerbed) {
+      let ia = this.sample; this.wheels.forEach((w, i) => { const x = this.x + w.x * fz + w.z * fx, z = this.z - w.x * fx + w.z * fz; if (i % 2 === 0) ia = T.nearest(x, z, this.sample, 4); gy[i] = T.surfaceY(ia, x, z); });
+      up = (gy[0] + gy[1] + gy[2] + gy[3]) / 4 + this.air; pt = Math.atan2(gy[2] + gy[3] - gy[0] - gy[1], 2 * (AX[0] - AX[1])); rl = Math.atan2(gy[1] + gy[3] - gy[0] - gy[2], 2 * (TX[0] + TX[1]));
+    }
+    const ease = dt ? 1 - Math.exp(-dt * 26) : 1; this.pitch = lerp(this.pitch || 0, clamp(pt + (this.air > 0.15 ? 0.05 : 0), -0.3, 0.3), ease); this.roll = lerp(this.roll || 0, clamp(rl, -0.2, 0.2), ease); this.rise = lerp(this.rise ?? 0, up - this.y, ease);
+    const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
     const vf = this.vx * fx + this.vz * fz;
     this.body.rotation.z = lerp(this.body.rotation.z, clamp(this.w * this.speed * 0.0011, -0.07, 0.07), 0.15);
     this.body.rotation.x = lerp(this.body.rotation.x, (this.brake ? 0.022 : 0) - (this.boosting ? 0.02 : 0), 0.1);
@@ -311,9 +358,10 @@ export class Car {
       w.spin.rotation.x += vf * dt / RF;
       if (i < 2) w.steer.rotation.y = -this.steer * 0.42;
       const n = this.soft.n[(w.z > 0 ? 9 : 3) + (w.x > 0 ? 2 : 0)];
-      w.steer.position.set(w.x + n.o[0] * 0.55, RF, w.z + n.o[2] * 0.45);
+      const ly = T && this.dead <= 0 ? ((gy[i] + w.r - 0.008 - gyr + w.z * sp0) / cp0 - w.x * sr0) / cr0 : w.r; w.steer.position.set(w.x + n.o[0] * 0.55, clamp(ly, w.r - 0.13, w.r + 0.2), w.z + n.o[2] * 0.45);
       w.steer.rotation.z = n.p[0] * 0.55 + n.o[1] * 0.3;
     });
+    this.hot = clamp(this.hot + (this.brake * clamp(this.speed / 30, 0, 1) * 1.7 - 0.55) * dt, 0, 1); const W = this.uW; W.uSpin.value = clamp((Math.abs(vf) - 7) / 34, 0, 0.93); W.uHot.value = this.hot; W.uTread.value = this.wetness > 0.3 ? 1 : 0; W.uBand.value.setHex(this.wetness > 0.8 ? 0x1f6bff : this.wetness > 0.3 ? 0x19b34a : BANDS[this.idx % 3]);
     this.mat.userData.u.uRain.value = this.brake ? 9 : this.rainLight && Math.floor(t * 7) % 2 ? 7 : 0.5;
     this.flame.visible = !!this.boosting && !(this.dead > 0);
     if (this.flame.visible) this.flame.scale.setScalar(1.25 + Math.sin(t * 60) * 0.25);

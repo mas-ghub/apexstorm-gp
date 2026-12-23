@@ -341,7 +341,7 @@ export class Helicopter {
       this.beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.normalize());
       this.spot.position.set(tx, gy0 + 0.3, tz);
     }
-    if (Math.random() < dt * 14) {
+    if (!this.quiet && Math.random() < dt * 14) {
       const a = Math.random() * TAU;
       fx.smoke.emit(this.pos.x + Math.cos(a) * 3, 0.3, this.pos.z + Math.sin(a) * 3, Math.cos(a) * 12, 0.4, Math.sin(a) * 12, 0.7, 1.5, 4, 0.8, 0.8, 0.78, 0.11, 0, 1.5);
     }

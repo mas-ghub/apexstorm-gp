@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="fonts.css">
 <script type="importmap">{"imports":{"three":"./js/three.js","three/addons/utils/BufferGeometryUtils.js":"./js/three.js","three/addons/postprocessing/Pass.js":"./js/three.js"}}</script>
-<link rel="modulepreload" href="js/three.js"><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/track.js"><link rel="modulepreload" href="js/props.js"><link rel="modulepreload" href="js/cars.js"><link rel="modulepreload" href="js/fx.js"><link rel="modulepreload" href="js/kit.js">
+<link rel="modulepreload" href="js/three.js"><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/track.js"><link rel="modulepreload" href="js/props.js"><link rel="modulepreload" href="js/cars.js"><link rel="modulepreload" href="js/fx.js"><link rel="modulepreload" href="js/kit.js"><link rel="modulepreload" href="js/monaco.js">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -32,7 +32,7 @@
       <button id="bFull" data-native aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2.200"/></svg></button>
       <button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg></button>
     </div>
-    <canvas id="mini"></canvas>
+    <canvas id="mini"></canvas><div id="where"></div>
   </div>
   <div id="dash"><div class="spd"><b id="speed">0</b><span>km/h</span><em id="gear">N</em></div><div class="bar"><i id="rpm"></i></div><div class="two"><div><label>Boost</label><div class="bar"><i id="ers"></i></div></div><div><label>Car</label><div class="bar"><i id="dmg"></i></div></div></div></div>
   <div id="msg"><div id="big"></div><div id="small"></div></div>
@@ -51,7 +51,7 @@
 
 <main id="home" class="screen">
   <header><h1>Apexstorm</h1><div class="seg"><button data-look="real">Detailed</button><button data-look="voxel">Voxel</button></div><button id="h-set" class="ic" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/><circle cx="15" cy="7" r="2.200" fill="none" stroke="currentColor" stroke-width="2.200"/><circle cx="9" cy="17" r="2.200" fill="none" stroke="currentColor" stroke-width="2.200"/></svg></button></header>
-  <section class="next"><div id="h-map"></div><h2 id="h-name"></h2><p id="h-sub"></p><div class="acts"><button id="h-go">Race</button><button id="h-new">Different circuit</button></div></section>
+  <section class="next"><div id="h-map"></div><h2 id="h-name"></h2><p id="h-sub"></p><div class="load"><i id="h-bar"></i></div><div class="acts"><button id="h-go">Race</button><button id="h-new">Different circuit</button></div></section>
   <nav id="modes"></nav>
 </main>
 
