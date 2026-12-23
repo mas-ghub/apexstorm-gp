@@ -1,0 +1,50 @@
+# Apexstorm GP
+
+An original arcade racing game for iPad, phone, laptop and desktop: endless circuits, championships, elimination, time trials, changing weather, soft-body crashes, live commentary and rivals who argue on the radio. It installs as an app and plays without a connection.
+
+There is no build step. The files in this repository are the game.
+
+## Put it online
+
+The game needs an `https://` address to install, to play offline and to use tilt steering. With GitHub Pages:
+
+1. Open **Settings > Pages**.
+2. Under **Source**, choose **Deploy from a branch**, then `main` and `/ (root)`, and save.
+3. After a minute or two it is live at `https://mas-ghub.github.io/apexstorm-gp/`.
+
+GitHub Pages works with public repositories on the Free plan. A private repository needs a paid plan. A Pages site can be opened by anyone with the address, even when the repository is private.
+
+## Install it
+
+- **iPad and iPhone:** open the address in Safari, tap Share, then **Add to Home Screen**.
+- **Android, Windows, Mac and Linux (Chrome or Edge):** use **Install** in the address bar, or **Settings > Install** in the game.
+
+## Try it on your own computer
+
+```
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000`. Opening `index.html` straight from the disk does not work.
+
+## Change it
+
+Push to `main`. Players download the new version in the background while they play, and get it the next time they open the game.
+
+If you add a file, add its path to `FILES` in `sw.js` so it is there offline.
+
+| Path | What it does |
+| --- | --- |
+| `js/main.js` | Races, modes, controls, cameras, menus |
+| `js/track.js`, `js/props.js`, `js/kit.js` | Circuits, scenery, buildings, voxel look |
+| `js/cars.js` | Cars, handling, rivals, soft-body damage |
+| `js/fx.js`, `js/post.js` | Weather, particles, explosions, quality levels |
+| `js/audio.js`, `js/voice.js`, `voices/` | Engines, music, commentary and radio |
+| `js/app.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installing, offline play, updates |
+| `tools/` | Sources for `js/three.js`, the icons and the voices |
+
+To rebuild `js/three.js`, run `npm install && npm run three` in `tools/`. The scripts in `tools/voices/` record how the lines were written and made with the Kokoro speech model. They hold paths from the machine they ran on, so adjust those before running them.
+
+## Credits
+
+[three.js](https://threejs.org) (MIT), and the Anybody and Instrument Sans typefaces (SIL Open Font License). Their licences are in `licenses/`. The teams, drivers, circuits and sponsors are invented.
