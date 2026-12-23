@@ -117,7 +117,7 @@ export class Kit {
   // boxes sit on y (their base), centred in x and z
   box(w, h, d, x, y, z, c, mt = 0, o = {}) { return this.geo(o.b === 0 || mt === GLASSWALL || mt === WINDOWS || mt === FACADE ? new THREE.BoxGeometry(w, h, d) : chamfer(w, h, d, o.b ?? 0.08), c, mt, x, y + h / 2, z, o.ry, o.rx, o.rz); }
   cyl(r1, r2, h, x, y, z, c, mt = 0, seg = 18, o = {}) { return this.geo(new THREE.CylinderGeometry(r2, r1, h, seg, 1, !!o.open), c, mt, x, y + h / 2, z, o.ry, o.rx, o.rz, o.flat); }
-  dome(r, x, y, z, c, mt = 0, k = 1, part = 0.5) { const g = new THREE.SphereGeometry(r, 22, 10, 0, Math.PI * 2, 0, Math.PI * part); g.scale(1, k, 1); return this.geo(g, c, mt, x, y, z); }
+  dome(r, x, y, z, c, mt = 0, k = 1, part = 0.5) { const [a, b] = r < 0.45 ? [7, 3] : r < 1 ? [10, 4] : r < 2.5 ? [16, 7] : [22, 10], g = new THREE.SphereGeometry(r, a, b, 0, Math.PI * 2, 0, Math.PI * part); g.scale(1, k, 1); return this.geo(g, c, mt, x, y, z); }
   lathe(pts, x, y, z, c, mt = 0, seg = 26, o = {}) { return this.geo(new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), seg), c, mt, x, y, z, o.ry, 0, 0, o.flat); }
   ext(pts, h, x, y, z, c, mt = 0, o = {}) { // plan outline pushed upwards
     const s = Array.isArray(pts) ? new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], -p[1]))) : pts, b = o.b || 0;

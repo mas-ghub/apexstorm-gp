@@ -16,7 +16,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="fonts.css">
 <script type="importmap">{"imports":{"three":"./js/three.js","three/addons/utils/BufferGeometryUtils.js":"./js/three.js","three/addons/postprocessing/Pass.js":"./js/three.js"}}</script>
-<link rel="modulepreload" href="js/three.js"><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/track.js"><link rel="modulepreload" href="js/props.js"><link rel="modulepreload" href="js/cars.js"><link rel="modulepreload" href="js/fx.js"><link rel="modulepreload" href="js/kit.js"><link rel="modulepreload" href="js/monaco.js">
+<link rel="modulepreload" href="js/three.js"><link rel="modulepreload" href="js/main.js"><link rel="modulepreload" href="js/track.js"><link rel="modulepreload" href="js/props.js"><link rel="modulepreload" href="js/cars.js"><link rel="modulepreload" href="js/fx.js"><link rel="modulepreload" href="js/kit.js"><link rel="modulepreload" href="js/monaco.js"><link rel="modulepreload" href="js/circuits.js">
 </head>
 <body>
 <canvas id="gl"></canvas>
@@ -58,6 +58,7 @@
 <div id="sheet"><div id="scrim"></div><aside>
   <header><h2 id="s-title"></h2><button id="s-close" class="ic" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></header>
   <div class="body">
+    <div class="page" id="pg-tracks"><div id="tracks"></div></div>
     <div class="page" id="pg-cups"><div id="cups"></div></div>
     <div class="page" id="pg-custom">
       <div class="pick"><div id="q-map"></div><div><b id="q-name"></b><div class="seed"><input id="q-seed" type="number" min="1" inputmode="numeric" aria-label="Circuit number"><button class="chip" id="q-dice">Shuffle</button></div></div></div>

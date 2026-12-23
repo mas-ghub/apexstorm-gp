@@ -1,6 +1,6 @@
 # Apexstorm GP
 
-An original arcade racing game for iPad, phone, laptop and desktop: endless circuits, championships, elimination, time trials, changing weather, soft-body crashes, live commentary and rivals who argue on the radio. It installs as an app and plays without a connection.
+An original arcade racing game for iPad, phone, laptop and desktop: 39 circuits shaped on real Grand Prix tracks (including Monaco with its harbour, tunnel and Casino), endless invented ones, championships, elimination, time trials, changing weather, soft-body crashes, live commentary and rivals who argue on the radio. It installs as an app and plays without a connection.
 
 There is no build step. The files in this repository are the game.
 
@@ -37,6 +37,7 @@ If you add a file, add its path to `FILES` in `sw.js` so it is there offline.
 | --- | --- |
 | `js/main.js` | Races, modes, controls, cameras, menus |
 | `js/track.js`, `js/props.js`, `js/kit.js` | Circuits, scenery, buildings, voxel look |
+| `js/circuits.js` | 38 circuits shaped on real Grand Prix tracks, and the generator for invented ones |
 | `js/monaco.js` | The Monaco street circuit: layout, terrain, landmarks, harbour |
 | `js/cars.js` | Cars, handling, rivals, soft-body damage |
 | `js/fx.js`, `js/post.js` | Weather, particles, explosions, quality levels |
@@ -48,4 +49,4 @@ To rebuild `js/three.js`, run `npm install && npm run three` in `tools/`. The sc
 
 ## Credits
 
-[three.js](https://threejs.org) (MIT), and the Anybody and Instrument Sans typefaces (SIL Open Font License). The Monaco centre line comes from [f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Their licences are in `licenses/`. The teams, drivers, circuits and sponsors are invented.
+[three.js](https://threejs.org) (MIT), and the Anybody and Instrument Sans typefaces (SIL Open Font License). The outlines of the real circuits come from [f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Their licences are in `licenses/`. The teams, drivers and sponsors are invented. This is an unofficial game with no connection to any championship, circuit or team.
