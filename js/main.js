@@ -4,6 +4,7 @@ import { ENV } from './kit.js';
 import { Track, THEMES, SPECIAL, generateLayout, setWidths, HALF_W, WALL } from './track.js';
 import { MONACO } from './monaco.js';
 import { CLASSICS, classic } from './circuits.js';
+import { CALENDAR } from './venues.js';
 import { Car, TEAMS, LIVERIES, collideCars, collideWalls, drive } from './cars.js';
 import { FX, Weather, WEATHER, Helicopter, SkyShow } from './fx.js';
 import { Audio } from './audio.js';
@@ -788,7 +789,8 @@ function updateEffects(dt) {
     fx.y0 = c.y; c.rainLight = wx.wet > 0.5; c.wetness = wx.wet;
     if (c.shifted) { if (c.human) audio.sfx('shift', 0.8); if (c.shifted > 0 || chance(0.4)) for (let i = 0; i < 4 * D; i++) fx.fire.emit(c.x - Math.sin(c.h) * (2.55 + i * 0.16), 0.5, c.z - Math.cos(c.h) * (2.55 + i * 0.16), c.vx * 0.97, 0.3, c.vz * 0.97, 0.05 + Math.random() * 0.05, 0.62 - i * 0.09, 0.3, 1, 1, 1, 0.75); c.shifted = 0; }
   }
-  fx.y0 = camState.y; if (track.vents && chance(dt * 9 * D)) { const v = pick(track.vents); fx.smoke.emit(v.x, v.y - fx.y0, v.z, 3, 5, 1, 7, 6, 22, 1, 1, 1, 0.32, -0.3, 0.2); }
+  fx.y0 = camState.y; if (track.vents?.length && chance(dt * 9 * D)) { const v = pick(track.vents); fx.smoke.emit(v.x, v.y - fx.y0, v.z, 3, 5, 1, 7, 6, 22, 1, 1, 1, 0.32, -0.3, 0.2); }
+  if (track.flares && chance(dt * 11 * D)) { const v = pick(track.flares); fx.smoke.emit(v.x + (Math.random() - 0.5) * 26, v.y - fx.y0, v.z + (Math.random() - 0.5) * 26, 2.4, 2.6, 1.2, 5, 2.4, 13, ...v.c, 0.5, -0.2, 0.3); }
   if (th.lava) for (let i = 0; i < 2; i++) if (chance(dt * 45 * D)) fx.glow.emit(camState.x + (Math.random() - 0.5) * 130, 0.5, camState.z + (Math.random() - 0.5) * 90, 2, 2.5 + Math.random() * 3, 1, 3.5, 0.35, 0.1, 5, 1.3, 0.2, 1, -0.6, 0.2);
   if (th.tree === 'blossom' && !snow && chance(dt * 40 * D)) fx.smoke.emit(camState.x + (Math.random() - 0.5) * 120, 9, camState.z + (Math.random() - 0.5) * 80, 4, -1.4, 2, 5, 0.42, 0.42, 1.6, 0.95, 1.25, 1.3, 0.1, 0.1);
   if (G.twister?.on) { fx.y0 = G.twister.y; fx.tornado(G.twister.x, G.twister.z, dt, tmpCol.set(th.sand).lerp(new THREE.Color(0x6b5a48), 0.4)); fx.y0 = camState.y; }

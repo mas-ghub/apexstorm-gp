@@ -424,8 +424,8 @@ export class Helicopter {
     this.blink = new THREE.MeshBasicMaterial({ color: 0xff0000 }); const bl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), this.blink); bl.position.set(0, 2.36, -7.1); g.add(bl); this.setStyle('real'); scene.add(g);
     // searchlight cone and pool
     const cone = new THREE.ConeGeometry(5, 18, 24, 1, true); cone.translate(0, -9, 0);
-    this.beam = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0.035, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.spot = new THREE.Mesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(210,225,255,.75)'], [1, 'rgba(210,225,255,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.beam = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0.02, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.spot = new THREE.Mesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(210,225,255,.16)'], [1, 'rgba(210,225,255,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     scene.add(this.beam, this.spot);
     this.pos = new THREE.Vector3(0, 18, 0); this.vel = new THREE.Vector3(); this.heading = 0;
   }
