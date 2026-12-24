@@ -38,8 +38,12 @@ If you add a file, add its path to `FILES` in `sw.js` so it is there offline.
 | `js/main.js` | Races, modes, controls, cameras, menus |
 | `js/track.js`, `js/props.js`, `js/kit.js` | Circuits, scenery, buildings, voxel look |
 | `js/circuits.js` | 38 circuits shaped on real Grand Prix tracks, and the generator for invented ones |
+| `js/survey.js` | Measured heights, start lines and corner names of the real circuits |
+| `js/venues.js`, `js/landmarks.js` | The setting of each real circuit, and the landmarks in it |
 | `js/monaco.js` | The Monaco street circuit: layout, terrain, landmarks, harbour |
-| `js/cars.js` | Cars, handling, rivals, soft-body damage |
+| `js/cars.js`, `js/cockpit.js` | Cars, handling, rivals, soft-body damage, the driver's view |
+| `js/director.js` | The TV-style cameras of attract mode |
+| `js/version.js` | The version number on screen: raise it with every push |
 | `js/fx.js`, `js/post.js` | Weather, particles, explosions, quality levels |
 | `js/audio.js`, `js/voice.js`, `voices/` | Engines, music, commentary and radio |
 | `js/app.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installing, offline play, updates |
@@ -49,4 +53,4 @@ To rebuild `js/three.js`, run `npm install && npm run three` in `tools/`. The sc
 
 ## Credits
 
-[three.js](https://threejs.org) (MIT), and the Anybody and Instrument Sans typefaces (SIL Open Font License). The outlines of the real circuits come from [f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Their licences are in `licenses/`. The teams, drivers and sponsors are invented. This is an unofficial game with no connection to any championship, circuit or team.
+[three.js](https://threejs.org) (MIT), and the Anybody and Instrument Sans typefaces (SIL Open Font License). The outlines of the real circuits come from [f1-circuits](https://github.com/bacinger/f1-circuits) (MIT). Their licences are in `licenses/`. The teams, drivers and sponsors are invented. This is an unofficial game with no connection to any championship, circuit or team. Their heights, start lines and corner positions were worked out from car positions in the public timing data of [TracingInsights](https://github.com/TracingInsights) (Apache-2.0). Landmarks are the author's own simplified models, moved closer to the road than they really are.
