@@ -203,18 +203,24 @@ async function tiltSetup() { // can this view ever have motion?
   await Promise.race([wait, new Promise(r => setTimeout(r, 4000))]); if (tilt.state === 'checking') tilt.state = tilt.can === 'unavailable' ? 'unavailable' : tilt.can === 'denied' ? 'denied' : tilt.can === 'granted' ? 'ready' : 'off'; tiltNote();
   wait.then(() => { if (tilt.can === 'unavailable' && tilt.state !== 'on') { tilt.state = 'unavailable'; tiltNote(); } });
 }
+const tiltOf = (x, y, frame, turn = 0) => { // held up, this is the turn of the wheel itself, however far back you lean it; laid flat, it is how far one edge drops
+  const a = frame * Math.PI / 180, side = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a), w = smooth((Math.hypot(x, y) - 0.3) / 0.35), upright = clamp(Math.atan2(side, up), -1.9, 1.9); return { v: -lerp(Math.asin(clamp(side, -1, 1)) + turn, upright, w) * 57.3, upright, w };
+};
+const upFrame = (x, y) => ((Math.round(Math.atan2(x, y) / (Math.PI / 2)) * 90) % 360 + 360) % 360;
 const level3 = (x, y, z, yaw = null) => { // world "up" in device axes -> how far the wheel is turned, in degrees, right positive
   const now = performance.now(), dt = now - tilt.seen, held = Math.hypot(x, y); tilt.lean = Math.atan2(held, Math.abs(z)) * 57.3;
   const dir = Math.atan2(x, y) * 57.3, near = Math.round(dir / 90) * 90, best = (near % 360 + 360) % 360; // the edge that points up is the top of the picture
-  if (tilt.frame === null) { if (held > 0.12) { const wide = innerWidth > innerHeight; tilt.frame = held > 0.47 || /iP(ad|hone)|Macintosh/.test(navigator.userAgent) === false ? best : wide ? x > 0 ? 90 : 270 : y > 0 ? 0 : 180; } }
+  if (tilt.frame === null) { if (held > 0.47) tilt.frame = best; else if (save.settings.frame !== undefined) tilt.frame = save.settings.frame; else if (held > 0.12) { const wide = innerWidth > innerHeight; tilt.frame = !/iP(ad|hone)|Macintosh/.test(navigator.userAgent) ? best : wide ? x > 0 ? 90 : 270 : y > 0 ? 0 : 180; } }
   else if (best === tilt.frame || held < 0.47) tilt.off = 0; // lying nearly flat, a dipped edge looks just like a turned picture, so nothing changes there
-  else { tilt.off += Math.min(dt, 200); const race = inRace() && !G.paused; if (cal.step < 2 && tilt.off > (race ? 1600 : 350) && Math.abs(dir - near) < (race ? 24 : 40)) { tilt.frame = best; tilt.off = 0; tilt.log.length = 0; if (cal.step === 1) calPose(); } } // and a big turn of the wheel is not a turn of the picture
-  const a = screenAngle() * Math.PI / 180, side = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a), flat = Math.asin(clamp(side, -1, 1)), upright = clamp(Math.atan2(side, up), -1.9, 1.9), w = smooth((held - 0.3) / 0.35); // held up, this is the turn of the wheel itself, however far back you lean it; laid flat, it is how far one edge drops
+  else { tilt.off += Math.min(dt, 200); const race = inRace() && !G.paused; if (tilt.off > (race ? 1600 : 300) && Math.abs(dir - near) < (race ? 24 : 42)) { tilt.frame = best; tilt.off = 0; tilt.log.length = 0; } } // and a big turn of the wheel is not a turn of the picture
+  const { upright, w } = tiltOf(x, y, screenAngle());
   let turn = 0;
-  if (yaw !== null) { // gravity cannot feel a wheel-like turn of an iPad lying flat, so there the heading of its edge is used, measured from where it usually points
-    if (tilt.yaw0 === undefined || dt > 1500 || tilt.yawA !== screenAngle()) { tilt.yaw0 = yaw; tilt.yawA = screenAngle(); } const d = Math.atan2(Math.sin(yaw - tilt.yaw0), Math.cos(yaw - tilt.yaw0)); tilt.yaw = yaw; if (!cal.step) tilt.yaw0 += d * Math.min(1, Math.min(dt, 100) / ((tilt.spun = Math.abs(d) > (tilt.spun ? 0.04 : 0.9)) ? 500 : 14000)); turn = clamp(d, -1.1, 1.1);
+  if (yaw !== null) { // gravity cannot feel a wheel-like turn of a phone lying flat. There the heading of its edge can help, but only once it has been seen to agree with gravity while held up
+    if (tilt.yaw0 === undefined || dt > 1500 || tilt.yawA !== screenAngle()) { tilt.yaw0 = tilt.yaw = yaw; tilt.yawA = screenAngle(); tilt.up0 = upright; }
+    const rel = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b)), dy = rel(yaw, tilt.yaw), du = upright - (tilt.up0 ?? upright); if (w > 0.7 && Math.abs(dy) < 0.3 && Math.abs(du) < 0.3) tilt.proof = clamp((tilt.proof || 0) * 0.9995 + dy * du * 20, -1, 1); tilt.up0 = upright; tilt.yaw = yaw;
+    const d = rel(yaw, tilt.yaw0); tilt.yaw0 += d * Math.min(1, Math.min(dt, 100) / ((tilt.spun = Math.abs(d) > (tilt.spun ? 0.04 : 0.9)) ? 500 : 14000)); if (Math.abs(tilt.proof || 0) > 0.12) turn = clamp(d, -1.1, 1.1) * Math.sign(tilt.proof);
   }
-  const v = -lerp(flat + turn, upright, w) * 57.3; tilt.raw = dt > 300 ? v : tilt.raw + (v - tilt.raw) * (1 - Math.exp(-dt / 22)); tilt.seen = now; tilt.log.push([now, tilt.raw]); while (tilt.log[0][0] < now - 1600) tilt.log.shift(); if (tilt.state !== 'on') { tilt.state = 'on'; tiltNote(); if (inRace()) { document.body.classList.add('tilting'); toast('Tilt is on'); } } };
+  const v = tiltOf(x, y, screenAngle(), turn).v; tilt.raw = dt > 300 ? v : tilt.raw + (v - tilt.raw) * (1 - Math.exp(-dt / 22)); tilt.seen = now; tilt.log.push([now, tilt.raw, x, y]); while (tilt.log[0][0] < now - 1600) tilt.log.shift(); if (tilt.state !== 'on') { tilt.state = 'on'; tiltNote(); if (inRace()) { document.body.classList.add('tilting'); toast('Tilt is on'); } } };
 function onTilt(e) { if (e.beta === null || e.gamma === null || e.beta === undefined) return; tilt.ori = performance.now(); const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180; let yaw = null;
   if (e.alpha !== null && e.alpha !== undefined) { const al = e.alpha * Math.PI / 180, q = screenAngle() * Math.PI / 180, rx = Math.cos(q), ry = -Math.sin(q), ca = Math.cos(al), sa = Math.sin(al); // direction of the right-hand edge over the ground
     const X = (ca * Math.cos(g) - sa * Math.sin(b) * Math.sin(g)) * rx - sa * Math.cos(b) * ry, Y = (sa * Math.cos(g) + ca * Math.sin(b) * Math.sin(g)) * rx + ca * Math.cos(b) * ry; if (Math.hypot(X, Y) > 0.35) yaw = Math.atan2(Y, X); }
@@ -247,36 +253,24 @@ function tiltNote() {
 }
 const tiltLive = () => save.settings.touch === 'tilt' && tilt.state === 'on' && performance.now() - tilt.seen < 1500;
 const tiltSteer = () => { const c = tiltCal(), d = (tilt.raw - c.z) * (save.settings.flip ? -1 : 1), full = (d < 0 ? c.l : c.r) / save.settings.sens; return clamp(Math.sign(d) * Math.max(0, Math.abs(d) - 1) / Math.max(4, full - 1), -1, 1); };
-// Calibration: three poses, taken by themselves once you settle. Next takes the pose you are in, and standard steering is always one tap away, so it can never trap you.
-const cal = { step: 0, t: 0, res: [] }, CAL_MIN = 5;
-const CAL = [['Hold it straight', `Hold the ${DEV} the way you like to drive, upright or on its side.`], ['Turn left', 'Turn it a little to the left, as for a bend, and hold. You should still see the screen easily.'], ['Turn right', 'Now a little to the right, and hold.']];
-function calStart() { Object.assign(cal, { step: 1, res: [] }); tilt.yaw0 = tilt.yaw; calPose(); $('cal').classList.add('on'); calShow(); }
-function calPose() { Object.assign(cal, { t: 0, age: 0, peak: 0, held: [], wait: 0.6 }); }
-function calEnd() { cal.step = 0; $('cal').classList.remove('on'); tiltNote(); }
-function calShow() { const [a, b] = CAL[cal.step - 1]; $('cal-n').textContent = `Step ${cal.step} of 3`; $('cal-t').textContent = a; $('cal-p').textContent = b; $('cal-next').hidden = false; }
-const calTurn = () => cal.step === 2 ? cal.res[0] - tilt.raw : cal.step === 3 ? tilt.raw - cal.res[0] : 0; // degrees turned the way this step asks for
+// Setting up tilt: one screen that shows live what the game feels. Hold it as you like, say that is straight, choose how far to turn. No steps to get stuck in.
+const cal = { step: 0, note: 0 };
+function calStart() { cal.step = 1; cal.note = 0; $('cal').classList.add('on'); calShow(); }
+function calEnd() { cal.step = 0; $('cal').classList.remove('on'); tiltNote(); syncMenu(); }
+function calShow() { const c = tiltCal(); $('cal-deg').value = Math.round((c.l + c.r) / 2); $('cal-dn').textContent = `Full steering at ${Math.round((c.l + c.r) / 2)}\u00b0`; $('cal-flip').setAttribute('aria-pressed', !!save.settings.flip); $('cal-key').textContent = calKey() === 'land' ? 'Landscape' : 'Portrait'; }
+function calSave(o) { const c = tiltCal(); (save.settings.cals ||= {})[calKey()] = { z: c.z, l: c.l, r: c.r, ...o }; persist(); calShow(); }
 function calTick(dt) {
-  if (!cal.step) return; if (cal.step === 4) { if ((cal.wait -= dt) <= 0) calEnd(); return; }
-  if (performance.now() - tilt.seen > 1500) { $('cal-p').textContent = 'Waiting for the motion sensor.'; return; }
-  cal.age += dt; cal.wait -= dt; const near = tilt.log.filter(q => q[0] > performance.now() - 450).map(q => q[1]), swing = near.length > 3 ? Math.max(...near) - Math.min(...near) : 99, turn = calTurn(); let ok;
-  if (cal.step === 1) ok = Math.abs(tilt.raw) < 45 && swing < (cal.age > 3 ? 9 : 3.5); // hands are never perfectly still
-  else { cal.peak = Math.max(cal.peak - dt * 2, turn); ok = turn >= CAL_MIN && turn > cal.peak * 0.8 - 1.5; } // turned, and staying about there
-  cal.t = ok && cal.wait <= 0 ? cal.t + dt : Math.max(0, cal.t - dt * 1.5); if (ok) cal.held.push(tilt.raw); else if (!cal.t) cal.held = [];
-  $('cal-w').style.transform = `rotate(${tilt.raw}deg)`; $('cal-r').style.strokeDashoffset = 1 - Math.min(1, cal.t / 0.8);
-  const way = cal.step === 2 ? 'left' : 'right', deg = Math.round(Math.abs(tilt.raw - (cal.res[0] ?? 0))); $('cal-n').textContent = `Step ${cal.step} of 3${cal.step > 1 ? `, ${deg}\u00b0` : ''}`;
-  $('cal-p').textContent = cal.step > 1 && ok ? 'Good. Hold it there.' : cal.step > 1 && turn < -CAL_MIN ? `That is ${way === 'left' ? 'right' : 'left'}. Turn it the other way.` : cal.step > 1 && cal.age > 6 && turn < CAL_MIN ? `Turn it a little further ${way}, or tap Next to use the standard amount.` : CAL[cal.step - 1][1];
-  if (cal.t >= 0.8) calTake();
+  if (!cal.step) return; if (performance.now() - tilt.seen > 1500) { $('cal-p').textContent = tilt.state === 'on' ? 'Waiting for the motion sensor. Move it a little.' : 'The motion sensor is not on yet.'; return; }
+  const st = tiltSteer(), d = tilt.raw - tiltCal().z; if (cal.key !== calKey()) { cal.key = calKey(); calShow(); }
+  $('cal-w').style.transform = `rotate(${d}deg)`; $('cal-dot').style.left = 50 + st * 46 + '%'; $('cal-n').textContent = Math.abs(st) < 0.03 ? 'Straight ahead' : `${st < 0 ? 'Left' : 'Right'} ${Math.round(Math.abs(st) * 100)}%`;
+  cal.note -= dt; $('cal-p').textContent = cal.note > 0 ? 'Set. Now turn left and right and watch the marker.' : `Hold the ${DEV} the way you like to drive, then tap Set straight ahead.`;
+  $('cal-dbg').textContent = `Sensor: turned ${Math.round(tilt.raw)}\u00b0, leaning ${Math.round(tilt.lean)}\u00b0, holding ${screenAngle()}\u00b0, browser says ${osAngle()}\u00b0`;
 }
-function calTake(tapped) { // keep this pose. A tap nudges the iPad, so the moment before it counts
-  if (!cal.step || cal.step > 3) return; const h = cal.held.slice(-30), v = tapped ? tiltMean(900, 200) : h.length ? h.reduce((a, b) => a + b, 0) / h.length : tiltMean(500);
-  if (cal.step === 1) { cal.res.push(clamp(v, -30, 30)); tilt.yaw0 = tilt.yaw ?? tilt.yaw0; }
-  else { const k = cal.step === 2 ? -1 : 1, t = (v - cal.res[0]) * k; if (t < CAL_MIN && !tapped) return; cal.res.push(cal.res[0] + k * (t < CAL_MIN ? 22 : t)); } // nothing felt: use the standard amount
-  audio.sfx('pickup'); navigator.vibrate?.(30); if (cal.step < 3) { cal.step++; calPose(); calShow(); return; }
-  const [c, a, b] = cal.res, use = v => clamp(Math.abs(v - c) * 0.92, CAL_MIN, 45); save.settings.flip = false; (save.settings.cals ||= {})[calKey()] = { z: c, l: use(a), r: use(b) }; persist(); cal.step = 4; cal.wait = 1.1; $('cal-next').hidden = true; $('cal-n').textContent = 'Done'; $('cal-t').textContent = 'Calibrated'; $('cal-p').textContent = `Straight ahead, full left and full right are set for ${calKey() === 'land' ? 'landscape' : 'portrait'}.`; syncMenu();
+function setStraight() { // the moment just before the tap, because tapping nudges it. It is straight now, so gravity also says for certain which way up it is
+  const n = performance.now(), l = tilt.log.filter(q => q[0] >= n - 900 && q[0] <= n - 150), k = l.length || 1, x = l.reduce((a, q) => a + q[2], 0) / k, y = l.reduce((a, q) => a + q[3], 0) / k; if (l.length && Math.hypot(x, y) > 0.07) tilt.frame = save.settings.frame = upFrame(x, y);
+  tilt.off = 0; tilt.yaw0 = tilt.yaw; const c = tiltCal(); (save.settings.cals ||= {})[calKey()] = { l: c.l, r: c.r, z: l.length ? clamp(tiltOf(x, y, screenAngle()).v, -45, 45) : 0 }; tilt.log.length = 0; persist();
 }
-function tiltCentre() { // how it was held just before the tap, because tapping nudges it
-  const c = tiltCal(); (save.settings.cals ||= {})[calKey()] = { z: clamp(tiltMean(800, 250), -40, 40), l: c.l, r: c.r }; persist(); tiltNote(); toast('Straight ahead is set');
-}
+function tiltCentre() { setStraight(); tiltNote(); toast('Straight ahead is set'); }
 // Browsers on touch screens only send a click for a single, still finger, and can cancel it. This answers every deliberate tap:
 // any finger, even while another is steering, as long as it is lifted on or next to the button it landed on.
 const taps = new Map(), echoes = []; // echoes: taps already answered, whose late browser click must be ignored once
@@ -705,7 +699,7 @@ function applyQuality(auto) {
   const sz = L.shadow || 1024; if (sh.mapSize.x !== sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.dens = L.parts; dynShadows(); if (!auto) track?.setDetail(L); /* the governor never removes scenery mid-race */ const sp = LEVELS[save.settings.q - 1].spot > 0; if (lamp.visible !== sp) lamp.visible = sp; resize();
 }
 $('tilt-go').onclick = tiltOn; $('tilt-copy').onclick = async () => { const u = 'https://claude.ai/artifact/3f1Uj3Y3C34xkQ9Ar3sSNB'; try { await navigator.clipboard.writeText(u); $('tilt-copy').textContent = 'Link copied'; } catch { $('tilt-copy').textContent = u; } };
-$('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('cal-next').onclick = () => calTake(true); $('cal-std').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); calEnd(); toast('Standard steering'); }; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
+$('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('cal-set').onclick = () => { setStraight(); calShow(); cal.note = 5; audio.sfx('pickup'); navigator.vibrate?.(30); }; $('cal-deg').oninput = e => calSave({ l: +e.target.value, r: +e.target.value }); $('cal-flip').onclick = () => { save.settings.flip = !save.settings.flip; persist(); calShow(); audio.sfx('ui'); }; $('cal-std').onclick = () => { save.settings.cals = null; save.settings.flip = false; delete save.settings.frame; persist(); calShow(); audio.sfx('ui'); }; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
 $('bPause').onclick = () => togglePause();
 $('bCam').onclick = cycleCam;
 $('bMute').onclick = toggleMute;
