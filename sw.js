@@ -11,8 +11,10 @@ const PRE = 'apexstorm-', META = PRE + 'meta'; // other sites can share this add
 const read = async k => { const r = await (await caches.open(META)).match('./?' + k); return r ? r.text() : null; };
 const write = async (k, v) => { const m = await caches.open(META); return v ? m.put('./?' + k, new Response(v)) : m.delete('./?' + k); };
 
-async function download(cache) { // every file or nothing
-  return Promise.all(FILES.map(async f => { const r = await fetch(f, { cache }); if (!r.ok) throw new Error(f + ' ' + r.status); return [f, r, await r.clone().arrayBuffer()]; }));
+const get = async (f, cache, tag = '') => { const r = await fetch(tag ? f + '?' + tag : f, { cache }); if (!r.ok) throw new Error(f + ' ' + r.status); return [f, r, await r.clone().arrayBuffer()]; };
+async function download() { // every file or nothing, straight from the source: a fresh address each time, so no cache on the way can mix an old file with new ones
+  const tag = 'v' + Date.now(), a = await get('js/version.js', 'no-store', tag + 'a'), files = await Promise.all(FILES.map(f => get(f, 'no-store', tag))), b = await get('js/version.js', 'no-store', tag + 'b');
+  if (!same(a[2], b[2])) throw new Error('a new version arrived half way through'); return files; // the next launch tries again
 }
 async function store(files) {
   const name = PRE + Date.now(), c = await caches.open(name);
@@ -22,9 +24,9 @@ const same = (a, b) => { if (a.byteLength !== b.byteLength) return false; const 
 
 let busy = null;
 async function refresh() {
-  const name = await read('next') || await read('current'); if (!name) return store(await download('default'));
-  const old = await caches.open(name), files = await download('no-cache');
-  for (const [f, , body] of files) { const was = await old.match(f); if (!was || !same(body, await was.arrayBuffer())) return store(files); }
+  const name = await read('next') || await read('current'); if (!name) return store(await download());
+  const old = await caches.open(name); // a cheap look first: unchanged files are not sent again
+  for (const [f, , body] of await Promise.all(FILES.map(f => get(f, 'no-cache')))) { const was = await old.match(f); if (!was || !same(body, await was.arrayBuffer())) return store(await download()); }
 }
 async function promote() { // at a launch: switch to the newest complete copy and drop older ones
   let next = await read('next'); if (next) { if (await (await caches.open(next)).match('./')) await write('current', next); else next = null; await write('next', null); }
@@ -34,7 +36,7 @@ async function promote() { // at a launch: switch to the newest complete copy an
 }
 
 let live = null; // name of the copy this launch is using
-self.addEventListener('install', e => e.waitUntil((async () => store(await download(await read('current') ? 'no-cache' : 'default')))()));
+self.addEventListener('install', e => e.waitUntil((async () => store(await download()))()));
 self.addEventListener('message', e => { if (e.data === 'refresh') e.waitUntil(busy ||= refresh().catch(() => {}).finally(() => { busy = null; })); });
 self.addEventListener('fetch', e => {
   const q = e.request, u = new URL(q.url); if (q.method !== 'GET' || u.origin !== location.origin) return;
