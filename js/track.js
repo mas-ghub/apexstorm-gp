@@ -55,7 +55,7 @@ export function generateLayout(seed) {
   if (S) { // measured heights, at the scale of the map with a little extra so hills read well from the car
     const M = S.z.length, at = u => { const f = (u % 1) * M, i = f | 0, t = f - i, a = S.z[(i - 1 + M) % M], b = S.z[i % M], c = S.z[(i + 1) % M], d = S.z[(i + 2) % M]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); };
     let k = len / (real.km * 1000) * (S.climb < 8 ? 1.7 : 1.5), steep = 0; for (let i = 0; i < n; i += 2) steep = Math.max(steep, Math.abs(at((i + 14) / n) - at(i / n)) / (14 * step)); k = Math.min(k, 0.22 / steep);
-    y = y.map((_, i) => 2.7 + at(i / n) * k); L.alt = i => S.alt + (L.y[i] - 2.7) / k; L.survey = S; L.names = S.names.map(([t, f]) => [t, Math.round(f * n) % n]).sort((a, b) => a[1] - b[1]);
+    y = y.map((_, i) => 2.7 + at(i / n) * k); L.alt = i => S.alt + (L.y[i] - 2.7) / k; L.survey = S; L.grade = len / (real.km * 1000) / k; L.names = S.names.map(([t, f]) => [t, Math.round(f * n) % n]).sort((a, b) => a[1] - b[1]);
     // the land around follows the road: nearby heights, weighted by distance, on a coarse grid
     const G = 14, pad = 130, x0 = Math.min(...L.x) - pad, z0 = Math.min(...L.z) - pad, nx = Math.ceil((Math.max(...L.x) + pad - x0) / G) + 1, nz = Math.ceil((Math.max(...L.z) + pad - z0) / G) + 1, H = new Float32Array(nx * nz), pts = []; for (let i = 0; i < n; i += 9) pts.push([L.x[i], L.z[i], y[i]]);
     for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) { let w = 0, h = 0; for (const q of pts) { const d = (q[0] - x0 - a * G) ** 2 + (q[1] - z0 - b * G) ** 2, e = 1 / (d * d / 4e3 + d + 60); w += e; h += e * q[2]; } H[b * nx + a] = h / w; }

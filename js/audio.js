@@ -28,7 +28,8 @@ export class Audio {
       this.wind = this.loop('lowpass', 500, 0.5);
       this.rain = this.loop('highpass', 2600, 0.3);
       this.crowd = this.loop('bandpass', 750, 0.8);
-      this.heli = this.loop('lowpass', 210, 1);
+      this.heli = this.loop('lowpass', 210, 1); this.grass = this.loop('lowpass', 190, 1.4);
+      { const c = ctx, o = c.createOscillator(), f = c.createBiquadFilter(), amp = c.createGain(); o.type = 'sawtooth'; o.frequency.value = 40; f.type = 'lowpass'; f.frequency.value = 420; f.Q.value = 2.5; amp.gain.value = 0; o.connect(f).connect(amp).connect(this.master); o.start(); this.kerb = { o, amp }; }
       const lfo = ctx.createOscillator(), depth = ctx.createGain();
       lfo.type = 'sawtooth'; lfo.frequency.value = 13; depth.gain.value = 0; lfo.connect(depth).connect(this.heli.amp.gain); lfo.start();
       this.heliDepth = depth;
@@ -79,7 +80,7 @@ export class Audio {
     this.set(this.echo.gain, (s.tunnel || 0) * 0.55, 0.12);
     this.set(this.screech.amp.gain, s.screech);
     this.set(this.screech.f.frequency, 1400 + s.screech * 1500);
-    this.set(this.wind.amp.gain, s.wind);
+    this.set(this.wind.amp.gain, s.wind); this.set(this.kerb.amp.gain, (s.kerb || 0) * 0.2, 0.025); this.set(this.kerb.o.frequency, 24 + (s.pace || 0) * 62, 0.03); this.set(this.grass.amp.gain, (s.grass || 0) * (0.42 + 0.3 * Math.sin(this.ctx.currentTime * 41)), 0.03);
     this.set(this.rain.amp.gain, s.rain * 0.14, 0.3);
     this.set(this.crowd.amp.gain, s.crowd * (0.85 + Math.sin(this.ctx.currentTime * 2.3) * 0.15), 0.25);
     this.set(this.heli.amp.gain, s.heli, 0.2);
@@ -89,7 +90,7 @@ export class Audio {
   silence() {
     if (!this.ctx) return;
     for (const e of this.engines) this.set(e.amp.gain, 0);
-    for (const k of ['screech', 'wind', 'rain', 'crowd', 'heli']) this.set(this[k].amp.gain, 0);
+    for (const k of ['screech', 'wind', 'rain', 'crowd', 'heli', 'grass', 'kerb']) this.set(this[k].amp.gain, 0);
     this.set(this.heliDepth.gain, 0);
   }
 

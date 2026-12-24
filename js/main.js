@@ -10,6 +10,8 @@ import { FX, Weather, WEATHER, Helicopter, SkyShow } from './fx.js';
 import { Audio } from './audio.js';
 import { Voice, WHO } from './voice.js';
 import { Post, LEVELS } from './post.js';
+import { Cockpit } from './cockpit.js';
+import { Director } from './director.js';
 import { VERSION, DATE } from './version.js';
 
 const $ = id => document.getElementById(id);
@@ -17,14 +19,15 @@ const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoi
 
 // ---------------------------------------------------------------- saved progress
 const KEY = 'apexstorm-v1';
-const fresh = () => ({ credits: 0, stats: { engine: 0, grip: 0, armour: 0, ers: 0 }, runs: {}, trophies: {}, endlessBest: 0, records: {}, xp: 0, livery: 0, anger: {}, ghosts: {}, daily: {},
+const fresh = () => ({ credits: 0, stats: { engine: 0, grip: 0, armour: 0, ers: 0 }, runs: {}, trophies: {}, endlessBest: 0, records: {}, stars: {}, streak: 0, xp: 0, livery: 0, anger: {}, ghosts: {}, daily: {},
   settings: { q: isTouch ? 3 : 4, hold60: true, touch: 'stick', sens: 1, lefty: false, fps: false, look: 'real', assist: 1, pace: isTouch ? 0.74 : 0.87, autoGas: isTouch, cam: 'top', voice: true, music: true, muted: false } });
 let save = fresh();
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) save = { ...save, ...s, settings: { ...save.settings, ...s.settings } }; } catch {}
-if (!['top', 'heli', 'chase', 'onboard', 'tv', 'full'].includes(save.settings.cam)) save.settings.cam = 'top';
+if (!['top', 'heli', 'chase', 'onboard', 'immersive', 'tv', 'full'].includes(save.settings.cam)) save.settings.cam = 'top';
 if (!(save.v >= 3)) Object.assign(save, { ghosts: {}, records: {}, daily: {} }); // circuits changed shape in version 3
 if (!(save.v >= 6)) { save.v = 6; save.settings.assist = 1; save.settings.pace = isTouch ? 0.74 : 0.87; } // help acts only while you steer, and the field runs at a calmer pace
 if (!(save.v >= 7)) { save.v = 7; save.runs = {}; Object.assign(save, { ghosts: {}, records: {}, daily: {}, seen: 0 }); } // every circuit was replaced in version 7
+if (!(save.v >= 8)) { save.v = 8; Object.assign(save, { ghosts: {}, records: {}, daily: {}, seen: 0 }); } // real start lines and hills in version 8: old lap times no longer compare
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 // ---------------------------------------------------------------- renderer
@@ -59,6 +62,7 @@ const voice = new Voice(audio);
 const sky = new SkyShow(scene);
 const all = TEAMS.map((_, i) => new Car(i, scene));
 let cars = all; // cars taking part in this session
+const cockpit = new Cockpit(), director = new Director();
 fx.onShock = (x, z, s) => post.shock(x, z, s);
 const lamp = new THREE.SpotLight(0xfff0cf, 0, 75, 0.42, 0.85, 1.1); lamp.visible = false; scene.add(lamp, lamp.target);
 let track = null;
@@ -81,10 +85,13 @@ const chance = p => Math.random() < p;
 const THEME_KEYS = Object.keys(THEMES).filter(k => !THEMES[k].fixed); // Monaco has one layout, so it is never paired with a random one
 const fix = c => { const f = THEMES[c.theme]?.fixed; if (f) c.seed = f; else if (SPECIAL[c.seed]) c.seed++; return c; };
 const classicCfg = (c, o = {}) => ({ seed: c.id, theme: c.theme, wx: c.wx, laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Quick race', ...o });
+const calendarCfg = (n, o = {}) => n === 'Monaco' ? monacoCfg(o) : classicCfg(classic(n), o);
 const monacoCfg = (o = {}) => ({ seed: MONACO, theme: 'monaco', wx: 'clear', laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Monaco', ...o });
 const round = (seed, theme, wx, then) => ({ seed, theme, wx, then });
 const at = (name, wx, then, laps) => { const c = classic(name); return { seed: c.id, theme: c.theme, wx: wx || c.wx, then, laps }; };
+const SEASON_WX = { Melbourne: ['clear'], Shanghai: ['overcast', 'rain'], Suzuka: ['clear'], Montreal: ['clear', 'rain'], Silverstone: ['overcast', 'rain'], Spa: ['clear', 'storm'], Zandvoort: ['overcast', 'clear'], Monza: ['clear'], 'S\u00e3o Paulo': ['overcast', 'storm'] };
 const CUPS = {
+  season: { name: 'The Full Season', blurb: 'All 24 rounds in calendar order, 2 laps each', laps: 2, skill: 0.8, rounds: CALENDAR.map(n => n === 'Monaco' ? round(MONACO, 'monaco', 'clear') : at(n, ...(SEASON_WX[n] || []))) },
   rookie: { name: 'Rookie Cup', blurb: '4 rounds, 2 laps, friendly rivals', laps: 2, skill: 0.55, rounds: [at('Montreal'), at('Melbourne'), at('Spielberg'), at('Zandvoort', 'clear', 'rain')] },
   monaco: { name: 'Monaco Weekend', blurb: '3 rounds, 2 laps, day into night', laps: 2, skill: 0.66, rounds: [round(MONACO, 'monaco', 'clear'), round(MONACO, 'monaco', 'sunset'), round(MONACO, 'monaco', 'night')] },
   storm:  { name: 'Storm Series', blurb: '5 rounds, 3 laps, wild weather', laps: 3, skill: 0.76, rounds: [at('Sepang'), at('Watkins Glen'), at('Singapore', 'night', 'storm'), at('S\u00e3o Paulo', 'overcast', 'storm'), at('N\u00fcrburg')] },
@@ -93,6 +100,17 @@ const CUPS = {
   legends: { name: 'Legends Grand Tour', blurb: '8 rounds, 4 laps, for the very brave', laps: 4, skill: 1.0, hazards: true, rounds: [at('Kyalami', 'night'), at('Portim\u00e3o'), at('Mugello'), at('Baku', 'storm'), at('Suzuka', 'fog', 'rain'), at('Istanbul', 'sunset'), at('Budapest', 'night'), at('Spa', 'storm')] },
 };
 const POINTS = [25, 18, 15, 12, 10, 8, 6, 4];
+
+// ---------------------------------------------------------------- stars: three on every real circuit, for a podium, a win and a quick lap
+const starKey = cfg => cfg.seed === MONACO || CLASSICS[cfg.seed - 1]?.theme === cfg.theme ? cfg.seed : 0, nStars = b => (b & 1) + (b >> 1 & 1) + (b >> 2 & 1), allStars = () => Object.values(save.stars).reduce((s, b) => s + nStars(b), 0), MAX_STARS = (CLASSICS.length + 1) * 3;
+const starLaps = {};
+function starLap(seed) { // as quick as the best of the field: worked out from the shape of the road and the speed you play at
+  const p = save.settings.pace, k = seed + '@' + p; if (starLaps[k]) return starLaps[k]; const L = generateLayout(seed); let t = 0; for (let i = 0; i < L.n; i++) t += L.step / Math.min(L.vmax[i], 62 * p); return starLaps[k] = t * lerp(1.055, 1.14, clamp((p - 0.74) / 0.26, 0, 1));
+}
+const starGoal = seed => { const b = save.stars[seed] | 0; return !(b & 1) ? 'Next star: finish in the top 3' : !(b & 2) ? 'Next star: win here' : !(b & 4) ? `Next star: a lap under ${fmt(starLap(seed))}` : 'All three stars won'; };
+const starRow = b => `<em class="st" aria-label="${nStars(b)} of 3 stars">${[1, 2, 4].map(k => `<i class="${b & k ? 'on' : ''}"></i>`).join('')}</em>`;
+const livOpen = l => l.st ? allStars() >= l.st : lvl() >= l.lv, livNext = () => LIVERIES.filter(l => l.st && allStars() < l.st).sort((a, b) => a.st - b.st)[0];
+function earnStar(seed, bit) { const b = save.stars[seed] | 0; if (b & bit) return false; const had = LIVERIES.filter(livOpen).length; save.stars[seed] = b | bit; G.newStars.push(bit); if (LIVERIES.filter(livOpen).length > had) G.unlocked = LIVERIES.filter(l => l.st === allStars())[0]; persist(); return true; }
 
 // ---------------------------------------------------------------- state
 const G = { state: 'attract', t: 0, stateT: 0, cfg: null, humans: [], order: [], paused: false, camShot: 0, camT: 0, fastest: 0, endless: null, idle: 0 };
@@ -129,27 +147,44 @@ function lineUp(cfg) { // put the field on the grid of the current track
   G.pace = humans ? save.settings.pace : 1; for (const c of all) c.pace = G.pace; weather.redraw = 2;
   Object.assign(G, { order: [...cars], go: false, fastest: 0, raceT: 0, wxDone: false, paused: false, lastPos: null, finishCount: 0, lights: 0, out: [], offences: 0, rowing: 0, slow: 0, style: 0, combo: 0, nextOut: 26, ghostRec: [], flew: false, worst: 0, towT: 0 });
   G.twister = cfg.hazards && chance(cfg.mode ? 0.6 : 0.75) ? { i: track.L.n * 0.55, x: 0, z: 0, y: 0, on: false } : null;
-  track.setLamps(0); setupGhost(cfg); buildMinimap(); document.documentElement.style.setProperty('--ui', THEMES[cfg.theme].ui);
+  G.newStars = []; G.nearMiss = null; director.reset(); track.setLamps(0); setupGhost(cfg); buildMinimap(); document.documentElement.style.setProperty('--ui', THEMES[cfg.theme].ui);
   const p = all[order[0]]; camState.x = p.x; camState.y = p.y; camState.z = p.z; heli.pos.set(p.x - 30, p.y + 17, p.z - 30);
 }
+// attract mode: leave the home screen alone and the menus make way for a broadcast that tours the circuits
+const demo = { idle: 0, on: false, t: 0, busy: false, seen: [], hud: 0, lead: null };
+function wake() { demo.idle = 0; if (!demo.on) return false; demo.on = false; document.body.classList.remove('attract'); voice.clear(); return true; }
+function demoCard() { const L = track.L, S = L.survey; $('at-name').textContent = L.name; $('at-sub').textContent = [L.country, L.km && L.km.toFixed(1) + ' km', S && S.climb > 6 && Math.round(S.climb) + ' m of climb', WEATHER[G.cfg.wx].label.toLowerCase()].filter(Boolean).join(', '); $('at-card').classList.remove('go'); void $('at-card').offsetWidth; $('at-card').classList.add('go'); }
+async function demoNext() {
+  demo.busy = true; document.body.classList.add('fade'); await new Promise(r => setTimeout(r, 420)); let left = CALENDAR.filter(n => !demo.seen.includes(n) && n !== track.L.name); if (!left.length) { demo.seen = []; left = CALENDAR.filter(n => n !== track.L.name); }
+  const n = pick(left); demo.seen.push(n); if (demo.on && G.state === 'home') { await goHome(calendarCfg(n, chance(0.3) ? { wx: pick(['rain', 'sunset', 'clear', 'night']) } : {}), () => {}); demo.t = 0; demoCard(); voice.say('place', 'in_' + n, 0, 0); } document.body.classList.remove('fade'); demo.busy = false;
+}
+function demoTick(dt) {
+  if (G.state !== 'home') { demo.idle = 0; if (demo.on) wake(); return; } if (G.sheet || document.hidden || document.body.classList.contains('busy') || $('cal').classList.contains('on')) { demo.idle = 0; return; }
+  demo.idle += dt; if (!demo.on && demo.idle > 20) { demo.on = true; demo.t = 0; demo.seen.push(track.L.name); document.body.classList.add('attract'); demoCard(); voice.say('place', 'in_' + track.L.name, 0, 0); }
+  if (!demo.on) return; demo.t += dt; if (demo.t > 42 && !demo.busy) demoNext(); if ((demo.hud -= dt) > 0) return; demo.hud = 0.25;
+  const o = ranking(), c = director.s?.c, i = o.indexOf(c); $('at-board').innerHTML = o.slice(0, 5).map((q, k) => `<li class="${q === c ? 'me' : ''}"><span>${k + 1}</span><i style="background:${q.team.hex}"></i>${q.name}</li>`).join('');
+  const N = track.L.names; let w = ''; if (N && c) { w = N[N.length - 1][0]; for (const [t, s] of N) if (s <= c.sample) w = t; } txt('at-where', w); if (o[0] !== demo.lead) { if (demo.lead && key(o[0])) voice.say('lead', 'lead_' + key(o[0]), 0, 14); demo.lead = o[0]; } else if (i > 0 && Math.hypot(o[i - 1].x - c.x, o[i - 1].z - c.z) < 9) voice.say('lead', 'close', 0, 26);
+}
+$('attract').addEventListener('pointerup', () => setTimeout(wake, 30));
 // home screen: the circuit you are about to race, with a live demo race running on it
 async function goHome(cfg, bar) {
   cfg ||= G.next || quickCfg(); G.next = cfg; closeSheet(); setState('home'); G.camT = 0; if (track) setScreen('home');
   save.seen = 1; if (!await prepare(cfg, bar || null)) return; lineUp({ ...cfg, humans: 0, laps: 999, skill: 0.86, mode: '' }); G.go = true; cars.forEach(c => { c.energy = 1; }); drawHome(); setScreen('home');
 }
-const quickCfg = () => Math.random() < 0.1 && save.seen ? monacoCfg({ wx: pick(['clear', 'sunset', 'night', 'rain']) }) : !save.seen ? classicCfg(classic('Suzuka')) : Math.random() < 0.5 ? classicCfg(pick(CLASSICS)) : ({ seed: 1000 + Math.floor(Math.random() * 99999), theme: pick(THEME_KEYS), wx: pick(['clear', 'clear', 'sunset', 'overcast', 'rain', 'night']), laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Quick race' });
+const quickCfg = () => !save.seen ? classicCfg(classic('Spa')) : Math.random() < 0.72 ? calendarCfg(pick(CALENDAR.filter(n => nStars(save.stars[n === 'Monaco' ? MONACO : classic(n).id]) < 3 && !(G.next && generateLayout(G.next.seed).name === n)).concat(chance(0.2) ? CALENDAR : []) ) || pick(CALENDAR)) : Math.random() < 0.5 ? classicCfg(pick(CLASSICS)) : ({ seed: 1000 + Math.floor(Math.random() * 99999), theme: pick(THEME_KEYS), wx: pick(['clear', 'clear', 'sunset', 'overcast', 'rain', 'night']), laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Quick race' });
 async function startRace(cfg) {
   fix(cfg); audio.unlock(); closeSheet(); const wait = track && same(track.cfg, { ...cfg, look: save.settings.look }) ? null : $('wait');
   if (wait) { $('w-name').textContent = generateLayout(cfg.seed).name; $('w-map').innerHTML = outline(cfg.seed); wait.style.background = THEMES[cfg.theme].ui; wait.classList.add('on'); $('w-bar').style.transform = 'scaleX(0)'; await nextFrame(); }
   const ok = await prepare(cfg, wait ? k => { $('w-bar').style.transform = `scaleX(${k})`; } : null); if (!ok) return;
   setState('grid'); lineUp(cfg); setScreen(null); snapCamera(); tick(1 / 60); wait?.classList.remove('on');
-  $('card-title').textContent = track.L.name; $('card-sub').textContent = `${cfg.label}. ${cfg.mode === 'elim' ? 'Last car out every 20 seconds' : cfg.mode === 'time' ? 'Beat the clock' : cfg.laps + ' laps'}, ${WEATHER[cfg.wx].label.toLowerCase()}`; $('card').classList.add('show');
-  setTimeout(() => { if (G.state === 'grid') voice.say('lead', cfg.mode === 'time' ? 'ghost' : 'th_' + cfg.theme, 1, 0); }, 150);
+  $('card-title').textContent = track.L.name; $('card-sub').textContent = `${cfg.label}. ${cfg.mode === 'elim' ? 'Last car out every 20 seconds' : cfg.mode === 'time' ? 'Beat the clock' : cfg.laps + ' laps'}, ${WEATHER[cfg.wx].label.toLowerCase()}${cfg.humans === 1 && starKey(cfg) ? '. ' + starGoal(cfg.seed) : ''}`; $('card').classList.add('show');
+  setTimeout(() => { if (G.state === 'grid') { const n = 'in_' + track.L.name; if (cfg.mode === 'time') voice.say('lead', 'ghost', 1, 0); else if (voice.has('place', n)) voice.say('place', n, 1, 0); else voice.say('lead', 'th_' + cfg.theme, 1, 0); } }, 150);
 }
 
 // ---------------------------------------------------------------- input
 const keys = new Set();
 const touch = { steer: 0, id: null, x0: 0, brake: false, boost: false, gas: false };
+addEventListener('keydown', e => { if (wake()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code) && inRace() && !G.paused && !G.sheet) e.preventDefault();
@@ -168,8 +203,8 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G.state === 'race' || G.state === 'grid') togglePause(true); audio.ctx?.suspend(); } else audio.ctx?.resume(); });
-addEventListener('pointerdown', () => { audio.unlock(); G.idle = 0; });
-addEventListener('pointermove', () => G.idle = 0);
+addEventListener('pointerdown', () => { audio.unlock(); demo.idle = 0; });
+addEventListener('pointermove', e => { demo.idle = 0; if (demo.on && e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 12) wake(); });
 
 // Steering zone. 'stick' suits the camera: behind the car it is a left-right slide, from above you point where to go.
 $('modes').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) $('modes').scrollLeft += e.deltaY; }, { passive: true });
@@ -361,12 +396,12 @@ function humanControls(c, dt) {
 }
 
 // ---------------------------------------------------------------- race events
-const audible = () => G.state !== 'home';
+const audible = () => G.state !== 'home' || demo.on;
 function near(x, z) { return clamp(1 - Math.hypot(x - camState.x, z - camState.z) / 110, 0, 1); }
 let lastCrashSfx = 0;
 function damage(c, amt) {
   if (!G.go || c.dead > 0 || c.ghost > 0 || c.finished) return;
-  const mul = G.state === 'home' ? 2.4 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
+  const mul = G.state === 'home' ? 2.8 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
   c.damage += amt * mul;
   if (c.damage > 55 && c.frontWing.visible) {
     c.frontWing.visible = false;
@@ -378,7 +413,8 @@ function damage(c, amt) {
 function wreck(c) {
   fx.y0 = c.y; c.dead = 2.2; c.damage = 100; c.body.visible = false; c.wheels.forEach(w => w.steer.visible = false); c.vx = c.vz = 0;
   fx.explode(c.x, c.z, c.team.a);
-  if (G.state !== 'home') audio.sfx('boom', G.state === 'home' ? 0.35 : 0.3 + near(c.x, c.z) * 0.7);
+  if (G.state === 'home' || G.state === 'results') { director.event('crash', c); if (G.t - (G.slowAt || -9) > 14) { G.slowAt = G.t; G.slow = 1.1; } }
+  if (audible()) audio.sfx('boom', G.state === 'home' ? 0.35 : 0.3 + near(c.x, c.z) * 0.7);
   const k = c.name0, hit = c.hitBy && G.t - c.hitBy.t < 1.6 ? c.hitBy.car : null;
   if (!audible()) return;
   if (c.human) {
@@ -414,6 +450,7 @@ function onCarHit(a, b, rel, x, z, blame) {
     damage(c, Math.max(0, rel - 6) * 0.55);
     if (c.human && rel > 9) { fx.shake = Math.max(fx.shake, rel / 45); navigator.vibrate?.(40); }
   }
+  if (G.state === 'home' && rel > 9) { director.event('touch', blame || a); if (demo.on && near(x, z) > 0.4) voice.say('lead', 'contact', 0, 18); }
   if (G.state === 'race' && rel > 5) argument(a, b, rel, blame);
 }
 function argument(a, b, rel, blame) {
@@ -456,6 +493,7 @@ function step(dt) {
     const fx0 = Math.sin(c.h), fz0 = Math.cos(c.h);
     for (const o of cars) { if (o === c || o.dead > 0 || o.speed < 25) continue; const dx = o.x - c.x, dz = o.z - c.z, f = dx * fx0 + dz * fz0; if (f > 5 && f < 30 && Math.abs(dx * fz0 - dz * fx0) < 2.8) c.tow = Math.min(1, c.tow + dt * 5 * (1 - f / 36)); }
   }
+  if (G.state === 'home' || G.state === 'results') { const p = cars.map(c => c.progress).sort((a, b) => a - b); G.mid = p[p.length >> 1]; }
   const tw = G.twister;
   if (tw && G.go) {
     tw.on = G.raceT > 14 || G.state === 'home';
@@ -476,7 +514,12 @@ function step(dt) {
         const gap = (c.progress - lead.progress) * L.step;
         sk += clamp(-gap / 900, -0.09, 0.12) * (G.cfg.skill > 0.85 ? 0.5 : 1);
       }
+      const show = G.state === 'home' || G.state === 'results'; if (show) { const g = (c.progress - G.mid) * L.step; sk += clamp(-g / 220, -0.14, 0.13); c.energy = Math.min(1, c.energy + dt * 0.07); c.topMul = 1 - clamp(g / 1100, -0.05, 0.05); }
       c.hunting = false; drive(c, track, cars, sk, wx);
+      if (show) { // on the home screen they lean on each other far more than they would dare in a race
+        if (c.nudge > 0) { c.nudge -= dt; c.steer = clamp(c.steer + c.nudgeTo * 0.3, -1, 1); }
+        else if (Math.random() < dt * 0.35 && c.speed > 22) for (const o of cars) if (o !== c && o.dead <= 0 && Math.hypot(o.x - c.x, o.z - c.z) < 6.5) { const s = (o.lateral || 0) - (c.lateral || 0); if (Math.abs(s) > 1.9 && Math.abs(s) < 5) { c.nudge = 0.35; c.nudgeTo = Math.sign(s); break; } }
+      }
       if (c.hunting && c.revenge > 0 && !c.warned) { c.warned = true; voice.say(key(c), 'revenge', 0, 0); }
       if (c.finished) c.throttle *= 0.6;
     } else {
@@ -521,6 +564,7 @@ function step(dt) {
 function lapDone(c) {
   const t = G.raceT - c.lapStart; c.lapStart = G.raceT; c.lastLap = t;
   if (!c.bestLap || t < c.bestLap) c.bestLap = t;
+  if (c.human && G.humans.length === 1 && starKey(G.cfg) && t < starLap(G.cfg.seed) && earnStar(G.cfg.seed, 4)) { flash('Star lap', fmt(t), 2400); audio.sfx('fanfare'); voice.say('place', nStars(save.stars[G.cfg.seed]) === 3 ? 'star3' : 'star1', 2, 0); }
   const lapNo = c.lap;
   if (G.state === 'race' && lapNo >= 1 && (!G.fastest || t < G.fastest)) {
     const had = G.fastest; G.fastest = t;
@@ -607,7 +651,17 @@ function showResults() {
   setState('results'); const order = ranking(), cfg = G.cfg, me = G.humans[0], pos = order.indexOf(me) + 1;
   if (!cfg.mode) all.forEach((c, i) => { if (i) save.anger[i] = Math.round(clamp(c.anger, 0, 3) * 10) / 10; });
   const xp = cfg.humans > 1 ? 0 : Math.round((9 - Math.min(8, pos)) * 25 + G.style * 0.09), lv0 = lvl(); save.xp += xp; const up = lvl() > lv0;
-  let title = pos === 1 ? 'You won' : `You finished ${ordinal(pos)}`, note = '', next = 'Race again', go = () => startRace(cfg), extra = '', nextCfg = null;
+  const sk = cfg.humans === 1 && !cfg.mode ? starKey(cfg) : 0; let starHtml = '', close = false, starSay = '';
+  if (cfg.humans === 1 && !cfg.mode) { save.streak = pos === 1 ? (save.streak | 0) + 1 : 0; if (save.streak > 2) save.xp += Math.round(xp * Math.min(0.5, save.streak * 0.1)); }
+  if (sk) {
+    if (pos <= 3) earnStar(sk, 1); if (pos === 1) earnStar(sk, 2); const b = save.stars[sk] | 0, tgt = starLap(sk), won = G.newStars.length, end = c => c.finished ? c.finished + (c.penalty || 0) : 0, gapTo = p => end(me) && end(order[p]) ? end(me) - end(order[p]) : 0;
+    const miss = [!(b & 1) && [gapTo(2), 'the podium star'], !(b & 2) && [gapTo(0), 'the win star'], !(b & 4) && me.bestLap && [me.bestLap - tgt, 'the lap star']].filter(m => m && m[0] > 0).sort((x, y) => x[0] - y[0])[0]; close = !!miss && miss[0] < 1.6;
+    starHtml = `<div class="stars">${[[1, 'Podium'], [2, 'Win'], [4, 'Lap under ' + fmt(tgt)]].map(([k, l]) => `<div class="${b & k ? 'on' : ''} ${G.newStars.includes(k) ? 'new' : ''}"><i></i><span>${l}</span></div>`).join('')}</div><p class="goal">${miss ? `${close ? 'So close: only' : ''} ${miss[0].toFixed(2)} s ${close ? 'from' : 'away from'} ${miss[1]}` : starGoal(sk)}</p>${G.unlocked ? `<p class="goal win">New colours unlocked: ${G.unlocked.name}</p>` : ''}`;
+    starSay = won ? (nStars(b) === 3 ? 'star3' : won > 1 ? 'star2' : 'star1') : close ? 'soclose' : ''; if (G.unlocked) setTimeout(() => { if (G.state === 'results') voice.say('place', 'unlock', 1, 0); }, 4200); G.unlocked = null;
+    if (starSay) setTimeout(() => { if (G.state === 'results') { if (won) audio.sfx('pickup'); voice.say('place', starSay, 1, 0); } }, 1500);
+  }
+  if (save.streak === 3 && !starSay) setTimeout(() => { if (G.state === 'results') voice.say('place', 'streak', 1, 0); }, 1500);
+  let title = pos === 1 ? 'You won' : `You finished ${ordinal(pos)}`, note = save.streak > 1 && !cfg.mode && cfg.humans === 1 ? `${save.streak} wins in a row${save.streak > 2 ? `, bonus XP` : ''}` : '', next = 'Race again', go = () => startRace(cfg), extra = '', nextCfg = null;
   const rows = order.map((c, i) => `<tr class="${c.human ? 'me' : ''}"><td>${i + 1}</td><td><i style="background:${c.team.hex}"></i>${c.name}${c.human ? '' : `<small>${mood(c.anger)}</small>`}</td><td>${c.bestLap ? fmt(c.bestLap) : ''}</td><td>${cfg.cup ? POINTS[i] : c.penalty ? '+' + c.penalty + 's' : ''}</td></tr>`).join('');
   if (cfg.cup) {
     const run = save.runs[cfg.cup], cup = CUPS[cfg.cup]; order.forEach((c, i) => run.points[c.idx] += POINTS[i]); run.round++; const earned = POINTS[pos - 1]; save.credits += earned; note = `${earned} upgrade credits earned`;
@@ -620,8 +674,9 @@ function showResults() {
   } else if (cfg.mode === 'elim') { title = pos === 1 ? 'Last one standing' : `You survived to ${ordinal(pos)}`; nextCfg = { ...cfg, seed: 1000 + Math.floor(Math.random() * 98999), theme: pick(THEME_KEYS) }; next = 'New circuit'; go = () => startRace(nextCfg); }
   else if (cfg.daily) { const d = save.daily.id === cfg.daily ? save.daily : (save.daily = { id: cfg.daily, best: 0 }); if (!d.best || me.finished < d.best) { d.best = me.finished; note = 'Your best time today'; } else note = `Today's best is ${fmt(d.best)}`; }
   else { const k = cfg.seed + cfg.theme + (G.pace === 1 ? '' : '@' + G.pace); if (me.bestLap && (!save.records[k] || me.bestLap < save.records[k])) { save.records[k] = me.bestLap; note = 'New lap record on this circuit'; } if (G.humans.length > 1) title = `${order.find(c => c.human).name} wins the duel`; if (cfg.label === 'Quick race') { save.quickSkill = clamp((save.quickSkill || 0.68) + (pos === 1 ? 0.06 : pos > 4 ? -0.05 : 0), 0.45, 1); nextCfg = quickCfg(); next = 'New circuit'; go = () => startRace(nextCfg); } }
+  let again = () => startRace(cfg), againT = 'Race this one again'; if (close && nextCfg && !cfg.cup && !cfg.endless) { const g = go; go = again; again = g; againT = next; next = 'One more go'; } // a near miss: the rematch comes first
   if (cfg.humans === 1) note += `${note ? '. ' : ''}${xp} XP${up ? `, now level ${lvl()}` : ''}`;
-  persist(); $('res-title').textContent = title; $('res-note').textContent = note; $('res-body').innerHTML = `<table>${rows}</table>${extra}`; wireGarage($('res-body')); $('res-next').textContent = next; $('res-next').onclick = () => { audio.sfx('ui'); go(); }; $('res-again').hidden = !nextCfg || !!cfg.cup; $('res-again').onclick = () => startRace(cfg); setScreen('results');
+  persist(); $('res-title').textContent = title; $('res-note').textContent = note; $('res-body').innerHTML = `${starHtml}<table>${rows}</table>${extra}`; wireGarage($('res-body')); $('res-next').textContent = next; $('res-next').onclick = () => { audio.sfx('ui'); go(); }; $('res-again').hidden = !nextCfg || !!cfg.cup; $('res-again').textContent = againT; $('res-again').onclick = () => { audio.sfx('ui'); again(); }; setScreen('results');
 }
 const lvl = () => Math.floor(Math.sqrt(save.xp / 110)) + 1, mood = a => a > 2 ? 'furious with you' : a > 1.2 ? 'angry with you' : a > 0.5 ? 'annoyed' : '';
 const UPGRADES = { engine: ['Power unit', 'Faster and punchier'], grip: ['Aero and tyres', 'Sharper cornering'], armour: ['Survival cell', 'Takes harder hits'], ers: ['Energy store', 'Longer boost'] };
@@ -634,10 +689,14 @@ function dailyCfg() { const d = new Date(), id = d.getFullYear() * 10000 + (d.ge
 // ---------------------------------------------------------------- home and sheets
 const qr = { seed: 1000 + Math.floor(Math.random() * 98999), theme: 'coast', wx: 'clear', laps: 3, skill: 0.75, humans: 1, mode: '', hazards: false };
 function outline(seed, w = 10) { const L = generateLayout(seed), sx = L.maxX - L.minX, sz = L.maxZ - L.minZ, p = 16; let d = ''; for (let i = 0; i < L.n; i += 3) d += (i ? 'L' : 'M') + (L.x[i] - L.minX + p).toFixed(0) + ' ' + (L.z[i] - L.minZ + p).toFixed(0); let o = ''; if (L.cross) { const c = L.cross[0]; for (let k = -12; k <= 12; k += 3) { const i = (c + k + L.n) % L.n; o += (k > -12 ? 'L' : 'M') + (L.x[i] - L.minX + p).toFixed(0) + ' ' + (L.z[i] - L.minZ + p).toFixed(0); } } return `<svg viewBox="0 0 ${(sx + p * 2).toFixed(0)} ${(sz + p * 2).toFixed(0)}" aria-hidden="true"><path d="${d}Z" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linejoin="round"/>${o ? `<path d="${o}" fill="none" stroke="var(--gap,#000)" stroke-width="${w * 2.1}"/><path d="${o}" fill="none" stroke="currentColor" stroke-width="${w}"/>` : ''}<circle cx="${(L.x[0] - L.minX + p).toFixed(0)}" cy="${(L.z[0] - L.minZ + p).toFixed(0)}" r="${w * 1.1}" fill="var(--dot,#fff)" stroke="currentColor" stroke-width="${w * 0.45}"/></svg>`; }
+function profile(L) { // the climb and fall of one lap, with the highest and lowest points marked
+  const W = 300, HH = 44, a = Array.from({ length: 101 }, (_, i) => L.y[Math.floor(i / 100 * L.n) % L.n]), lo = Math.min(...a), hi = Math.max(...a), k = (HH - 16) / Math.max(hi - lo, 9), y = v => HH - 4 - (v - lo) * k, iH = a.indexOf(hi), iL = a.indexOf(lo), S = L.survey, m = i => S ? Math.round(S.alt + (i === iH ? S.climb : 0)) + ' m' : '', an = i => i < 12 ? 'start' : i > 88 ? 'end' : 'middle';
+  return `<svg viewBox="0 0 ${W} ${HH + 12}" aria-hidden="true"><path d="M0 ${HH}L${a.map((v, i) => (i * 3) + ' ' + y(v).toFixed(1)).join('L')}L${W} ${HH}Z" fill="currentColor" opacity=".28"/><path d="M${a.map((v, i) => (i * 3) + ' ' + y(v).toFixed(1)).join('L')}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>${S && S.climb > 6 ? [iH, iL].map(i => `<circle cx="${i * 3}" cy="${y(a[i]).toFixed(1)}" r="3.6" fill="currentColor"/><text x="${clamp(i * 3, 2, 298)}" y="${i === iH ? Math.max(9, y(a[i]) - 6).toFixed(1) : HH + 10}" text-anchor="${an(i)}" fill="currentColor" font-size="11" font-weight="650">${m(i)}</text>`).join('') : ''}</svg>`;
+}
 function drawHome() {
   const c = fix(G.next), L = generateLayout(c.seed), th = THEMES[c.theme], f = [L.cross && 'flyover', L.river && 'viaduct'].filter(Boolean).join(' and ');
-  $('h-map').innerHTML = outline(c.seed, 13); $('h-name').textContent = L.name; $('h-sub').textContent = L.real ? `The real street circuit, ${WEATHER[c.wx].label.toLowerCase()}, 3.3 km` : `${L.country || th.name}, ${WEATHER[c.wx].label.toLowerCase()}, ${(L.km || L.len / 330).toFixed(1)} km${!L.country && f ? ' with a ' + f : ''}`;
-  const run = Object.entries(save.runs)[0], tiles = [['tracks', 'Circuits', `${CLASSICS.length + 1} real layouts, endless invented ones`], ['monaco', 'Monaco', 'Harbour, tunnel and Casino'], ['cups', 'Championships', run ? `Resume ${CUPS[run[0]].name}, round ${run[1].round + 1}` : 'Six cups, upgrades between races'], ['endless', 'Endless', save.endlessBest ? `Best run: ${save.endlessBest} circuits` : 'Finish top 3 to keep going'], ['daily', 'Daily circuit', save.daily.id === dailyCfg().daily && save.daily.best ? `Today: ${fmt(save.daily.best)}` : 'One track for everyone today'], ['elim', 'Elimination', 'Last car out every 20 seconds'], ['time', 'Time trial', 'Race your own ghost'], ['custom', 'Build a race', 'Pick track, weather and rivals'], ['car', 'My car', `Level ${lvl()}, ${LIVERIES[save.livery].name}`]];
+  $('h-map').innerHTML = outline(c.seed, 13); $('h-hill').innerHTML = profile(L); { const k = starKey(c); $('h-star').innerHTML = k ? starRow(save.stars[k] | 0) + `<span>${starGoal(k)}</span>` : ''; } $('h-name').textContent = L.name; $('h-sub').textContent = L.real ? `The real street circuit, ${WEATHER[c.wx].label.toLowerCase()}, 3.3 km` : `${L.country || th.name}, ${WEATHER[c.wx].label.toLowerCase()}, ${(L.km || L.len / 330).toFixed(1)} km${!L.country && f ? ' with a ' + f : ''}`;
+  const run = Object.entries(save.runs)[0], tiles = [['tracks', 'Circuits', `${allStars()} of ${MAX_STARS} stars won`], ['monaco', 'Monaco', 'Harbour, tunnel and Casino'], ['cups', 'Championships', run ? `Resume ${CUPS[run[0]].name}, round ${run[1].round + 1}` : 'Seven to win, one with all 24 rounds'], ['endless', 'Endless', save.endlessBest ? `Best run: ${save.endlessBest} circuits` : 'Finish top 3 to keep going'], ['daily', 'Daily circuit', save.daily.id === dailyCfg().daily && save.daily.best ? `Today: ${fmt(save.daily.best)}` : 'One track for everyone today'], ['elim', 'Elimination', 'Last car out every 20 seconds'], ['time', 'Time trial', 'Race your own ghost'], ['custom', 'Build a race', 'Pick track, weather and rivals'], ['car', 'My car', livNext() ? `${livNext().st - allStars()} more star${livNext().st - allStars() === 1 ? '' : 's'} for ${livNext().name}` : `Level ${lvl()}, ${LIVERIES[save.livery].name}`]];
   $('modes').innerHTML = tiles.map(([k, a, b]) => `<button data-m="${k}"><b>${a}</b><span>${b}</span></button>`).join(''); const act = { tracks: () => openSheet('tracks'), monaco: () => { G.next = monacoCfg(); startRace({ ...G.next }); }, cups: () => openSheet('cups'), endless: () => startRace(endlessCfg(1)), daily: () => startRace(dailyCfg()), elim: () => startRace({ ...G.next, wx: G.next.wx, laps: 99, mode: 'elim', humans: 1, label: 'Elimination', cup: 0, endless: 0, daily: 0 }), time: () => startRace({ ...G.next, laps: 99, mode: 'time', humans: 1, label: 'Time trial', cup: 0, endless: 0, daily: 0 }), custom: () => openSheet('custom'), car: () => openSheet('car') };
   $('modes').querySelectorAll('button').forEach(b => b.onclick = () => { audio.unlock(); audio.sfx('ui'); act[b.dataset.m](); }); syncLook();
 }
@@ -648,7 +707,7 @@ async function swapHome(cfg) { // the new circuit's name and map appear at once,
 function openSheet(id) { G.sheet = id; audio.unlock(); $('sheet').classList.add('on'); document.querySelectorAll('.page').forEach(p => p.classList.toggle('on', p.id === 'pg-' + id)); $('s-title').textContent = { tracks: 'Circuits', cups: 'Championships', custom: 'Build a race', car: 'My car', settings: 'Settings' }[id]; syncMenu(); $('sheet').querySelector('.body').scrollTop = 0; }
 function closeSheet() { G.sheet = null; $('sheet').classList.remove('on'); }
 function chips(el, opts, get, set) { $(el).innerHTML = opts.map(([v, l]) => `<button class="chip" aria-pressed="${String(get()) === String(v)}">${l}</button>`).join(''); $(el).querySelectorAll('button').forEach((b, i) => b.onclick = () => { set(opts[i][0]); audio.sfx('ui'); syncMenu(); }); }
-const CAMS = [['top', 'Overhead'], ['heli', 'Helicopter'], ['chase', 'Chase'], ['onboard', 'Onboard'], ['tv', 'TV'], ['full', 'Whole circuit']];
+const CAMS = [['top', 'Overhead'], ['heli', 'Helicopter'], ['chase', 'Chase'], ['onboard', 'Onboard'], ['immersive', 'Driver\'s eyes'], ['tv', 'TV'], ['full', 'Whole circuit']];
 function syncMenu() {
   const S = save.settings, on = id => G.sheet === id;
   if (on('tracks')) drawTracks();
@@ -656,11 +715,11 @@ function syncMenu() {
   chips('q-mode', [['', 'Race'], ['elim', 'Elimination'], ['time', 'Time trial']], () => qr.mode, v => qr.mode = v); chips('q-haz', [[false, 'Clean track'], [true, 'Oil and tornadoes']], () => qr.hazards, v => qr.hazards = v); chips('q-theme', [...THEME_KEYS, 'monaco'].map(k => [k, THEMES[k].name]), () => qr.theme, v => qr.theme = v); chips('q-wx', Object.entries(WEATHER).map(([k, w]) => [k, w.label]), () => qr.wx, v => qr.wx = v); chips('q-laps', [[2, '2 laps'], [3, '3 laps'], [5, '5 laps']], () => qr.laps, v => qr.laps = v); chips('q-skill', [[0.55, 'Easy'], [0.75, 'Medium'], [0.95, 'Hard']], () => qr.skill, v => qr.skill = v); chips('q-players', isTouch ? [[1, '1 player']] : [[1, '1 player'], [2, '2 players']], () => qr.humans, v => qr.humans = v); drawQ();
   chips('s-pace', [[0.74, 'Relaxed'], [0.87, 'Fast'], [1, 'Flat out']], () => S.pace, v => { S.pace = v; persist(); if (G.state === 'home') drawHome(); }); chips('s-assist', [[0, 'None'], [1, 'Steady'], [2, 'Steers and brakes for me']], () => S.assist, v => { S.assist = v; persist(); }); chips('s-gas', [[true, 'Automatic'], [false, 'Manual']], () => S.autoGas, v => { S.autoGas = v; persist(); }); chips('s-cam', CAMS, () => S.cam, v => { S.cam = v; persist(); }); chips('s-voice', [[true, 'On'], [false, 'Off']], () => S.voice, v => { S.voice = voice.on = v; persist(); if (!v) voice.clear(); }); chips('s-music', [[true, 'On'], [false, 'Off']], () => S.music, v => { S.music = audio.musicOn = v; persist(); });
   chips('s-60', [[true, 'Hold 60 fps'], [false, 'Always full quality']], () => S.hold60, v => { S.hold60 = v; gov.scale = gov.ceil = 1; gov.drop = 0; persist(); applyQuality(); }); chips('s-fps', [[true, 'Show'], [false, 'Hide']], () => S.fps, v => { S.fps = v; persist(); }); chips('s-touch', [['stick', 'Thumb'], ['slide', 'Slide only'], ['arrows', 'Two buttons'], ['tilt', 'Tilt']], () => S.touch, v => { S.touch = v; persist(); tiltNote(); }); chips('tilt-flip', [[false, 'Normal'], [true, 'Reversed']], () => !!S.flip, v => { S.flip = v; persist(); }); tiltNote(); chips('s-hand', [[false, 'Steer with left'], [true, 'Steer with right']], () => S.lefty, v => { S.lefty = v; persist(); }); $('s-sens').value = S.sens; syncQ(); syncLook();
-  $('car-lv').textContent = `Level ${lvl()}. ${110 * lvl() ** 2 - save.xp} XP to the next level.`; const hx = n => '#' + n.toString(16).padStart(6, '0'); $('liveries').innerHTML = LIVERIES.map((l, i) => `<button class="liv" aria-pressed="${save.livery === i}" ${lvl() < l.lv ? 'disabled' : ''}>${helmet(hx(l.a), hx(l.b))}<b>${l.name}</b><span>${lvl() < l.lv ? 'Level ' + l.lv : save.livery === i ? 'In use' : 'Unlocked'}</span></button>`).join(''); $('liveries').querySelectorAll('button').forEach((b, i) => b.onclick = () => { save.livery = i; all[0].setLivery(LIVERIES[i]); persist(); audio.sfx('pickup'); syncMenu(); });
+  $('car-lv').textContent = `Level ${lvl()}. ${110 * lvl() ** 2 - save.xp} XP to the next level. ${allStars()} star${allStars() === 1 ? '' : 's'} won.`; const hx = n => '#' + n.toString(16).padStart(6, '0'); $('liveries').innerHTML = LIVERIES.map((l, i) => `<button class="liv" aria-pressed="${save.livery === i}" ${livOpen(l) ? '' : 'disabled'}>${helmet(hx(l.a), hx(l.b))}<b>${l.name}</b><span>${!livOpen(l) ? l.st ? l.st + ' stars' : 'Level ' + l.lv : save.livery === i ? 'In use' : 'Unlocked'}</span></button>`).join(''); $('liveries').querySelectorAll('button').forEach((b, i) => b.onclick = () => { save.livery = i; all[0].setLivery(LIVERIES[i]); persist(); audio.sfx('pickup'); syncMenu(); });
 }
 function drawTracks() { // pick a circuit: it opens on the home screen, ready for a race, time trial or elimination
-  const mc = { id: MONACO, name: 'Monaco', country: 'The real streets', theme: 'monaco' }, best = c => Object.entries(save.records).filter(([k]) => k.startsWith(c.id + c.theme)).map(e => e[1]).sort((a, b) => a - b)[0], list = [mc, ...CLASSICS];
-  $('tracks').innerHTML = `<button data-new><b>Invent a new one</b><span>Different every time</span></button>` + list.map((c, i) => { const t = best(c); return `<button data-i="${i}" aria-pressed="${G.next?.seed === c.id}"><i style="color:${THEMES[c.theme].ui}">${outline(c.id, 17)}</i><b>${c.name}</b><span>${t ? 'Best lap ' + fmt(t) : c.country}</span></button>`; }).join('');
+  const mc = { id: MONACO, name: 'Monaco', country: 'The real streets', theme: 'monaco' }, best = c => Object.entries(save.records).filter(([k]) => k.startsWith(c.id + c.theme)).map(e => e[1]).sort((a, b) => a - b)[0], cal24 = CALENDAR.map(n => n === 'Monaco' ? mc : classic(n)), list = [...cal24, ...CLASSICS.filter(c => !cal24.includes(c))], climb = c => generateLayout(c.id).survey?.climb;
+  $('tracks').innerHTML = `<h3>The 24-race calendar</h3><button data-new><b>Invent a new one</b><span>Different every time</span></button>` + list.map((c, i) => { const t = best(c); return `<button data-i="${i}" aria-pressed="${G.next?.seed === c.id}"><i style="color:${THEMES[c.theme].ui}">${outline(c.id, 17)}</i><b>${i < 24 ? `<small>${i + 1}</small> ` : ''}${c.name}</b><span>${t ? 'Best lap ' + fmt(t) : c.country}${climb(c) > 12 ? `, ${Math.round(climb(c))} m climb` : ''}</span>${starRow(save.stars[c.id] | 0)}</button>${i === 23 ? '<h3>More circuits</h3>' : ''}`; }).join('');
   $('tracks').querySelectorAll('button').forEach(b => b.onclick = () => { audio.sfx('ui'); closeSheet(); const c = list[b.dataset.i]; swapHome(!c ? { seed: 1000 + Math.floor(Math.random() * 98999), theme: pick(THEME_KEYS), wx: pick(['clear', 'clear', 'sunset', 'overcast']), laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Quick race' } : c === mc ? monacoCfg() : classicCfg(c)); });
 }
 function drawQ() { const own = THEMES[qr.theme].fixed, seed = own || qr.seed; $('q-seed').value = seed; $('q-seed').disabled = $('q-dice').disabled = !!own; const L = generateLayout(seed); $('q-map').innerHTML = outline(seed, 12); $('q-map').style.color = THEMES[qr.theme].ui; $('q-name').textContent = L.name; }
@@ -717,9 +776,9 @@ function flash(big, small = '', ms = 1800) {
 }
 
 const mini = $('mini'), mg = mini.getContext('2d');
-let miniBase, miniMap;
+let miniBase, miniMap, hillY = () => 0.5;
 function buildMinimap() {
-  const L = track.L, S = 300;
+  const L = track.L, S = 300; { let lo = 1e9, hi = -1e9; for (const y of L.y) { lo = Math.min(lo, y); hi = Math.max(hi, y); } const k = 26 / Math.max(hi - lo, 12), p = Array.from({ length: 81 }, (_, i) => `${(i * 1.25).toFixed(2)} ${(30 - (L.y[Math.floor(i / 80 * L.n) % L.n] - lo) * k).toFixed(1)}`).join('L'); $('hill').innerHTML = `<svg viewBox="0 0 100 34" preserveAspectRatio="none"><path d="M0 34L${p}L100 34Z" fill="rgba(0,0,0,.5)"/><path d="M${p}" fill="none" stroke="#e9eefc" stroke-width="2.4" vector-effect="non-scaling-stroke"/></svg><i></i>`; hillY = s => (30 - (L.y[s] - lo) * k) / 34; }
   miniBase = document.createElement('canvas'); miniBase.width = miniBase.height = mini.width = mini.height = S;
   const g = miniBase.getContext('2d');
   const sc = (S - 30) / Math.max(L.maxX - L.minX, L.maxZ - L.minZ);
@@ -732,7 +791,7 @@ function buildMinimap() {
   const s = miniMap(L.x[0], L.z[0]); g.fillStyle = '#ff2d3f'; g.fillRect(s[0] - 5, s[1] - 5, 10, 10);
 }
 
-let hudT = 0;
+let hudT = 0, hillW = 0; const hudHill = () => hillW ||= $('hill').clientWidth || 110; addEventListener('resize', () => hillW = 0);
 const hudWas = {}, els = {}, el = id => els[id] ||= $(id), txt = (id, v) => { if (hudWas[id] !== v) { hudWas[id] = v; el(id).textContent = v; } }, bar = (id, v) => { v = Math.round(v * 100) / 100; if (hudWas[id] !== v) { hudWas[id] = v; el(id).style.transform = `scaleX(${v})`; } };
 function updateHud(dt) {
   const me = G.humans[0]; if (!me) return;
@@ -742,7 +801,7 @@ function updateHud(dt) {
   for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], [x, y] = miniMap(c.x, c.z); mg.beginPath(); mg.arc(x, y, c.human ? 10 : 7, 0, 7); mg.fillStyle = c.team.hex; mg.fill(); if (c.human) { mg.lineWidth = 3; mg.strokeStyle = '#fff'; mg.stroke(); } }
   const dc = me.damage > 65 ? '#e0241b' : me.damage > 35 ? '#f0a000' : '#111'; if (hudWas.dc !== dc) $('dmg').style.background = hudWas.dc = dc; const e = Math.round(me.energy * 40) / 40; if (hudWas.e !== e) { hudWas.e = e; $('bBoost').style.setProperty('--e', e); $('bBoost').classList.toggle('empty', e < 0.08); }
   const order = G.go ? ranking() : G.order.slice().sort((a, b) => b.progress - a.progress), pos = order.indexOf(me) + 1;
-  txt('pos', pos); txt('of', ordinal(pos).slice(String(pos).length)); if (!G.cfg.mode) txt('lap', `Lap ${clamp(me.lap, 1, G.cfg.laps)} of ${G.cfg.laps}`); txt('time', fmt(G.go ? G.raceT - me.lapStart : 0)); if (!me.penalty) txt('best', me.bestLap ? 'Best ' + fmt(me.bestLap) : '');
+  txt('pos', pos); txt('of', ordinal(pos).slice(String(pos).length)); if (!G.cfg.mode) txt('lap', `Lap ${clamp(me.lap, 1, G.cfg.laps)} of ${G.cfg.laps}`); txt('time', fmt(G.go ? G.raceT - me.lapStart : 0)); if (!me.penalty) { const k = G.humans.length === 1 && starKey(G.cfg); txt('best', me.bestLap ? 'Best ' + fmt(me.bestLap) : k && !(save.stars[k] & 4) ? 'Star lap ' + fmt(starLap(k)) : ''); };
   const sig = order.map(c => c.idx + (c.dead > 0 ? 'x' : '')).join(); if (hudWas.board !== sig + G.cfg.seed) { hudWas.board = sig + G.cfg.seed; $('board').innerHTML = order.map((c, i) => `<li class="${c.human ? 'me' : ''}${c.dead > 0 ? ' out' : ''}"><span>${i + 1}</span><i style="background:${c.team.hex}"></i>${c.code}</li>`).join(''); }
   if (G.state === 'race' && !me.finished) {
     if (G.lastPos && pos !== G.lastPos && G.raceT > 4 && me.dead <= 0) {
@@ -767,7 +826,8 @@ function updateHud(dt) {
     if (G.worst - pos >= 4) { G.worst = pos; voice.say('lead', 'comeback', 1, 60); }
     G.worst = Math.max(G.worst || 0, pos);
   }
-  { const N = track.L.names; let w = ''; if (N && G.go) { w = N[N.length - 1][0]; for (const [t, i] of N) if (i <= me.sample) w = t; } txt('where', w); }
+  { const N = track.L.names; let w = ''; if (N && G.go) { w = N[N.length - 1][0]; for (const [t, i] of N) if (i <= me.sample) w = t; if (w !== G.where) { if (G.where && voice.has('place', 'at_' + w) && !me.finished && chance(me.lap < 2 ? 1 : 0.3)) voice.say('place', 'at_' + w, w === 'Eau Rouge' ? 1 : 0, 50); G.where = w; } } else G.where = '';
+    const L = track.L, S = L.survey, d = $('hill').lastChild; if (d) d.style.transform = `translate(${(me.sample / L.n * hudHill()).toFixed(1)}px,${(hillY(me.sample) * 26).toFixed(1)}px)`; const g = Math.round((L.y[(me.sample + 5) % L.n] - L.y[(me.sample - 5 + L.n) % L.n]) / (10 * L.step) * (L.grade || 1) * 100); G.gr = Math.abs(g - (G.gr || 0)) > 1 || Math.abs(g) < 4 ? g : G.gr; txt('where', w + (Math.abs(G.gr) > 3 ? `${w ? '  ' : ''}${G.gr > 0 ? '\u25b2' : '\u25bc'} ${Math.abs(G.gr)}%` : '')); }
   const tw = me.tow > 0.35; if (hudWas.tow !== tw) $('tow').style.opacity = (hudWas.tow = tw) ? 1 : 0;
   if (G.cfg.mode === 'elim' && G.go) txt('lap', `Next out in ${Math.max(0, Math.ceil(G.nextOut))}s`);
   if (G.cfg.mode === 'time') txt('lap', G.ghost ? `Lap ${Math.max(1, me.lap)}, ghost ${fmt(G.ghost.t)}` : `Lap ${Math.max(1, me.lap)}`);
@@ -807,6 +867,7 @@ function updateEffects(dt) {
     fx.y0 = c.y; c.rainLight = wx.wet > 0.5; c.wetness = wx.wet;
     if (c.shifted) { if (c.human) audio.sfx('shift', 0.8); if (c.shifted > 0 || chance(0.4)) for (let i = 0; i < 4 * D; i++) fx.fire.emit(c.x - Math.sin(c.h) * (2.55 + i * 0.16), 0.5, c.z - Math.cos(c.h) * (2.55 + i * 0.16), c.vx * 0.97, 0.3, c.vz * 0.97, 0.05 + Math.random() * 0.05, 0.62 - i * 0.09, 0.3, 1, 1, 1, 0.75); c.shifted = 0; }
   }
+  { const me = G.humans[0], r = me && G.state === 'race' && me.dead <= 0 ? me.rough || 0 : 0; if (r > 0.12 && G.t - (G.hap || 0) > 0.09) { G.hap = G.t; navigator.vibrate?.(r > 0.55 ? 22 : 11); for (const p of navigator.getGamepads?.() || []) p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 120, strongMagnitude: Math.min(1, r * 0.8), weakMagnitude: Math.min(1, r) })?.catch?.(() => {}); } }
   fx.y0 = camState.y; if (track.vents?.length && chance(dt * 9 * D)) { const v = pick(track.vents); fx.smoke.emit(v.x, v.y - fx.y0, v.z, 3, 5, 1, 7, 6, 22, 1, 1, 1, 0.32, -0.3, 0.2); }
   if (track.flares && chance(dt * 11 * D)) { const v = pick(track.flares); fx.smoke.emit(v.x + (Math.random() - 0.5) * 26, v.y - fx.y0, v.z + (Math.random() - 0.5) * 26, 2.4, 2.6, 1.2, 5, 2.4, 13, ...v.c, 0.5, -0.2, 0.3); }
   if (th.lava) for (let i = 0; i < 2; i++) if (chance(dt * 45 * D)) fx.glow.emit(camState.x + (Math.random() - 0.5) * 130, 0.5, camState.z + (Math.random() - 0.5) * 90, 2, 2.5 + Math.random() * 3, 1, 3.5, 0.35, 0.1, 5, 1.3, 0.2, 1, -0.6, 0.2);
@@ -822,7 +883,7 @@ function updateEffects(dt) {
 }
 
 // ---------------------------------------------------------------- camera director
-const LOW = new Set(['chase', 'onboard', 'tv', 'heli']), V3 = (x, y, z) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const LOW = new Set(['chase', 'onboard', 'immersive', 'tv', 'heli']), V3 = (x, y, z) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const cam = { pos: V3(0, 100, 100), tgt: V3(0, 0, 0), fov: 32, h: 0, snap: true, tv: null, y: 0, shot: 0 };
 const snapCamera = () => { cam.snap = true; };
 function shoot(mode, c, dt, o = {}) { // where a given camera wants to be, looking at car c
@@ -831,6 +892,12 @@ function shoot(mode, c, dt, o = {}) { // where a given camera wants to be, looki
   if (cam.snap) { cam.h = c.h; cam.y = c.y; } cam.h += wrap(c.h - cam.h) * (1 - Math.exp(-dt * (mode === 'heli' ? 1.8 : 5.5))); cam.y += (c.y - cam.y) * (1 - Math.exp(-dt * 9)); const hx = Math.sin(cam.h), hz = Math.cos(cam.h), p = Math.min(1, aspect);
   if (mode === 'chase') { const b = 7 / Math.sqrt(p) + (c.boosting ? 0.9 : 0); return { pos: V3(c.x - hx * b, cam.y + 2.75 - c.slope * b * 0.9, c.z - hz * b), tgt: V3(c.x + hx * 7, cam.y + 1.1 + c.slope * 7, c.z + hz * 7), fov: 56 + c.speed * 0.17 + (c.boosting ? 5 : 0), low: 1, hard: 1 }; }
   if (mode === 'onboard') { const s = Math.sin(-(c.pitch || 0)), q = V3(c.x - fxz * 0.78, c.y + 1.3 - s * 0.78, c.z - fzz * 0.78); return { pos: q, tgt: V3(c.x + fxz * 14, c.y + 0.7 + s * 14, c.z + fzz * 14), fov: 70 + c.speed * 0.14 + (c.boosting ? 6 : 0), low: 1, hard: 1 }; }
+  if (mode === 'immersive') { // inside the helmet: the head leans with the forces, looks into the bend and shakes over kerbs
+    const I = cam.eye ||= { x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0 }, k = 1 - Math.exp(-dt * 7), gl = clamp(c.w * c.speed / 60, -1, 1), al = clamp((c.speed - I.v) / Math.max(dt, 0.004) / 45, -1, 1); if (cam.snap) Object.assign(I, { x: 0, z: 0, yaw: 0, roll: 0, a: 0 }); I.v = c.speed; I.a = lerp(I.a || 0, al, k); I.x += (gl * 0.045 - I.x) * k; I.z += (-I.a * 0.03 - I.z) * k; I.roll += (gl * 0.075 - I.roll) * k;
+    const j = (c.sample + Math.round((9 + c.speed * 0.5) / L.step)) % L.n, look = clamp(wrap(Math.atan2(L.x[j] - c.x, L.z[j] - c.z) - c.h), -0.7, 0.7) * smooth(c.speed / 14); I.yaw += (look * 0.5 - I.yaw) * (1 - Math.exp(-dt * 4.5));
+    const r = (c.rough || 0), jy = (Math.sin(G.t * 83) + Math.sin(G.t * 57)) * 0.006 * r + Math.sin(G.t * 31) * 0.0016 * c.speed / 60, B = c.body; B.updateWorldMatrix(true, false); const at = (x, y, z) => V3(x, y, z).applyMatrix4(B.matrixWorld), s = Math.sin(I.yaw), q = Math.cos(I.yaw), e = at(I.x, 0.905 + jy, 0.03 + I.z), t = at(I.x + s * 12, 0.905 - 1.35 + jy * 30 - I.a * 0.25, 0.03 + q * 12);
+    return { pos: e, tgt: t, fov: 74 + c.speed * 0.15 + (c.boosting ? 6 : 0), roll: -I.roll - c.roll * 0.5 + (Math.sin(G.t * 67) * 0.004) * r, low: 1, hard: 1, near: 0.07 };
+  }
   if (mode === 'heli') { const a = cam.h + (o.orbit ? G.t * 0.22 : Math.sin(G.t * 0.17) * 0.5), r = 25 / Math.sqrt(p); return { pos: V3(c.x - Math.sin(a) * r, cam.y + 16.5, c.z - Math.cos(a) * r), tgt: V3(c.x + hx * 8, cam.y + 0.5, c.z + hz * 8), fov: 42, low: 1, rate: 7 }; }
   if (mode === 'tv') {
     const n = L.n, gap = i => { let d = (i - c.sample - 6) % n; if (d > n / 2) d -= n; if (d < -n / 2) d += n; return d; }; let cut = false;
@@ -845,19 +912,19 @@ function shoot(mode, c, dt, o = {}) { // where a given camera wants to be, looki
 function updateCamera(dt) {
   const S = save.settings.cam, me = G.humans[0], lead = () => cars.reduce((b, c) => c.dead <= 0 && (!b || c.progress > b.progress) ? c : b, null) || all[0]; let v, cut = cam.snap;
   if (G.state === 'home' || G.state === 'results') {
-    const T = [['tv', 11], ['heli', 8], ['chase', 6], ['top', 7], ['onboard', 5]]; G.camT += dt; if (G.camT > T[cam.shot][1]) { G.camT = 0; cam.shot = (cam.shot + 1) % T.length; cut = true; cam.snap = true; cam.star = cars[Math.floor(Math.random() * Math.min(4, cars.length))]; }
-    const c = cam.star && cam.star.dead <= 0 && cars.includes(cam.star) ? cam.star : lead(); v = shoot(T[cam.shot][0], c, dt, { orbit: 1, base: 52, tilt: 0.75 });
+    v = director.update(dt, track, cars, (m, c, d, o = {}) => { if (o.snap) { cam.snap = true; cam.tv = null; } return shoot(m, c, d, o); }, W / H); cam.car = director.s.c; if (!['heli', 'trackside', 'chase', 'onboard'].includes(director.s.k)) cam.mode = director.s.k;
   } else if (G.state === 'grid') { // low sweep past the nose, then into your chosen view
     const k = smooth((G.stateT - 0.15) / 1.5), a = me.h + 0.75 - G.stateT * 0.25, r = 6.2 / Math.min(1, W / H), f = shoot(S === 'tv' ? 'chase' : S, me, dt), p0 = V3(me.x + Math.sin(a) * r, me.y + 1.25 + G.stateT * 0.5, me.z + Math.cos(a) * r), t0 = V3(me.x, me.y + 0.55, me.z);
     v = { ...f, pos: p0.lerp(f.pos, k), tgt: t0.lerp(f.tgt, k), fov: lerp(48, f.fov, k), hard: 1, low: f.low || k < 0.55 };
   } else if (G.state === 'finished') { const a = G.stateT * 0.5 + 0.6; v = { pos: V3(me.x + Math.sin(me.h + a) * 9, me.y + 3.2, me.z + Math.cos(me.h + a) * 9), tgt: V3(me.x, me.y + 0.8, me.z), fov: 50, low: 1, rate: 5 }; }
   else if (G.humans.length > 1) v = shoot('top', me, dt, { pair: G.humans[1] });
-  else { if (me.dead > 0 && (S === 'onboard' || S === 'chase')) { const a = G.t * 0.7; v = { pos: V3(me.x + Math.sin(a) * 11, me.y + 5, me.z + Math.cos(a) * 11), tgt: V3(me.x, me.y + 1, me.z), fov: 55, low: 1, rate: 4 }; } else v = shoot(S, me, dt); }
+  else { if (me.dead > 0 && (S === 'onboard' || S === 'chase' || S === 'immersive')) { const a = G.t * 0.7; v = { pos: V3(me.x + Math.sin(a) * 11, me.y + 5, me.z + Math.cos(a) * 11), tgt: V3(me.x, me.y + 1, me.z), fov: 55, low: 1, rate: 4 }; } else v = shoot(S, me, dt); }
   cut = cut || v.cut; const k = cut || v.hard ? 1 : 1 - Math.exp(-dt * v.rate), ox = cam.tgt.x, oz = cam.tgt.z; cam.snap = false;
   if (cut || v.hard) { cam.pos.copy(v.pos); cam.tgt.copy(v.tgt); cam.fov = v.fov; } else { cam.pos.lerp(v.pos, k); cam.tgt.lerp(v.tgt, k); cam.fov += (v.fov - cam.fov) * k; }
-  const sh = fx.shake * (v.low ? 0.22 : 1.7), dir = cam.tgt.clone().sub(cam.pos), D = dir.length(); dir.y = 0; dir.normalize();
-  camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh * 0.6, cam.pos.z + (Math.random() - 0.5) * sh); camera.lookAt(cam.tgt);
-  const nr = v.low ? 0.25 : 4; if (camera.fov !== cam.fov || camera.near !== nr) { camera.fov = cam.fov; camera.near = nr; camera.updateProjectionMatrix(); }
+  { const im = cam.mode === 'immersive' && inRace() && !!v.near, m = me || all[0]; if (cockpit.group.visible !== im) { cockpit.group.visible = im; document.body.classList.toggle('visor', im); if (im) m.body.add(cockpit.group); } if (im) { if (cockpit.group.parent !== m.body) m.body.add(cockpit.group); cockpit.update(m, m.steer, m.speed * 5 / G.pace); } }
+  const bump = inRace() && cam.car ? (cam.car.rough || 0) * { chase: 0.075, onboard: 0.05, immersive: 0.03, heli: 0.1, tv: 0, top: 0.42 }[cam.mode] || 0 : 0, sh = fx.shake * (v.low ? 0.22 : 1.7) + bump, dir = cam.tgt.clone().sub(cam.pos), D = dir.length(); dir.y = 0; dir.normalize();
+  camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh * 0.6, cam.pos.z + (Math.random() - 0.5) * sh); camera.lookAt(cam.tgt); if (v.roll) camera.rotateZ(v.roll);
+  const nr = v.near || (v.low ? 0.25 : 4); if (camera.fov !== cam.fov || camera.near !== nr) { camera.fov = cam.fov; camera.near = nr; camera.updateProjectionMatrix(); }
   const tanH = Math.tan(cam.fov * Math.PI / 360), aspect = W / H, C = camState; C.x = cam.tgt.x; C.y = cam.tgt.y; C.z = cam.tgt.z; C.yaw = Math.atan2(cam.pos.x - cam.tgt.x, cam.pos.z - cam.tgt.z); C.low = !!v.low; C.d = D;
   if (v.low) { const n = Math.min(D, 16); C.sx = cam.pos.x + dir.x * (n + 56); C.sz = cam.pos.z + dir.z * (n + 56); C.gx = cam.pos.x + dir.x * (n + 38); C.gz = cam.pos.z + dir.z * (n + 38); C.span = 128; C.rx = cam.pos.x + dir.x * 16; C.rz = cam.pos.z + dir.z * 16; C.rw = 58; C.y = cam.pos.y - 2; } else { C.sx = C.gx = C.rx = C.x; C.sz = C.gz = C.rz = C.z; C.rw = 150; C.span = clamp(2 * D * tanH * Math.max(1, aspect) * 1.15, 110, 270); }
   const half = v.low ? 100 : Math.round(clamp(D * tanH * Math.max(1, aspect) * 1.34, 60, 280) / 20) * 20, sc = weather.sun.shadow.camera; if (sc.right !== half) { sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.near = 1; sc.far = 480; sc.updateProjectionMatrix(); weather.sun.shadow.normalBias = half / 260; weather.sun.shadow.bias = -0.0002 - half * 2e-6; }
@@ -874,10 +941,10 @@ function updateCamera(dt) {
 
 function updateAudio() {
   if (!audio.ctx) return; if (G.paused) { audio.sequence(0); return; }
-  const home = G.state === 'home' || G.state === 'results', ls = home ? [] : G.humans.filter(Boolean), me = ls[0], onb = save.settings.cam === 'onboard', others = cars.filter(c => (home || !c.human) && c.dead <= 0).map(c => ({ c, n: near(c.x, c.z) })).sort((a, b) => b.n - a.n);
-  const list = ls.map(c => ({ rpm: c.rpm, boost: c.boosting, vol: c.dead > 0 ? 0 : (0.085 + c.throttle * 0.04) * (onb ? 1.25 : 1), pan: ls.length > 1 ? (c.human === 1 ? -0.4 : 0.4) : 0 })); for (const o of others) { if (list.length >= 4) break; list.push({ rpm: o.c.rpm, vol: o.n * o.n * (home ? 0.03 : 0.06), pan: (o.c.x - camState.x) / 50 }); }
+  const home = G.state === 'home' || G.state === 'results', ls = home ? [] : G.humans.filter(Boolean), me = ls[0], onb = save.settings.cam === 'onboard' || save.settings.cam === 'immersive', others = cars.filter(c => (home || !c.human) && c.dead <= 0).map(c => ({ c, n: near(c.x, c.z) })).sort((a, b) => b.n - a.n);
+  const list = ls.map(c => ({ rpm: c.rpm, boost: c.boosting, vol: c.dead > 0 ? 0 : (0.085 + c.throttle * 0.04) * (onb ? 1.25 : 1), pan: ls.length > 1 ? (c.human === 1 ? -0.4 : 0.4) : 0 })); for (const o of others) { if (list.length >= 4) break; list.push({ rpm: o.c.rpm, vol: o.n * o.n * (demo.on ? 0.075 : home ? 0.03 : 0.06), pan: (o.c.x - camState.x) / 50 }); }
   const hd = Math.hypot(heli.pos.x - camState.x, heli.pos.z - camState.z), st = track.stands?.length ? Math.min(...track.stands.filter((_, i) => i % 4 === 0).map(q => Math.hypot(q.x - camState.x, q.z - camState.z))) : 200;
-  audio.frame(list, { tunnel: G.tun || 0, screech: me && me.dead <= 0 && G.go && me.air < 0.2 ? clamp((me.slip - 4) / 16, 0, 1) * 0.22 * (1 - weather.cur.wet * 0.6) + (me.brake > 0.7 && me.speed > 35 ? 0.06 : 0) : 0, wind: me ? clamp(me.speed / 75, 0, 1) * (onb ? 0.22 : 0.13) : 0, rain: weather.cur.rain, crowd: G.state === 'finished' ? 0.32 : home ? 0.03 : G.state === 'grid' ? 0.18 : 0.02 + Math.max(0, 1 - st / 90) * 0.17, heli: clamp(1 - hd / 90, 0, 1) * (home ? 0.05 : 0.09), music: home ? 0.17 : G.state === 'race' && G.cfg.laps < 90 && me?.lap === G.cfg.laps ? 0.075 : 0 });
+  audio.frame(list, { tunnel: G.tun || 0, screech: me && me.dead <= 0 && G.go && me.air < 0.2 ? clamp((me.slip - 4) / 16, 0, 1) * 0.22 * (1 - weather.cur.wet * 0.6) + (me.brake > 0.7 && me.speed > 35 ? 0.06 : 0) : 0, kerb: me && G.go && me.dead <= 0 ? clamp(me.rk || 0, 0, 1) * clamp(me.speed / 30, 0, 1) : 0, grass: me && G.go && me.dead <= 0 ? clamp(me.rg || 0, 0, 1) * clamp(me.speed / 30, 0, 1) * 0.55 : 0, pace: me ? me.speed / 62 : 0, wind: me ? clamp(me.speed / 75, 0, 1) * (onb ? 0.22 : 0.13) : 0, rain: weather.cur.rain, crowd: G.state === 'finished' ? 0.32 : demo.on ? 0.12 : home ? 0.03 : G.state === 'grid' ? 0.18 : 0.02 + Math.max(0, 1 - st / 90) * 0.17, heli: clamp(1 - hd / 90, 0, 1) * (home ? 0.05 : 0.09), music: demo.on ? 0.09 : home ? 0.17 : G.state === 'race' && G.cfg.laps < 90 && me?.lap === G.cfg.laps ? 0.075 : 0 });
 }
 
 // ---------------------------------------------------------------- main loop
@@ -903,7 +970,7 @@ function tick(dt, render = true) {
     const q = G.humans[0] || cars[0] || all[0]; if (lamp.visible) { const a = Math.sin(q.h), b = Math.cos(q.h); lamp.intensity = q.dead > 0 ? 0 : clamp(night - 0.3, 0, 1) * 420; lamp.position.set(q.x - a * 1.5, q.y + 4, q.z - b * 1.5); lamp.target.position.set(q.x + a * 22, q.y + q.slope * 22, q.z + b * 22); }
     { const S = weather.sunDir, k = -0.11 / Math.max(0.3, S.y), dx = S.x * k, dz = S.z * k, o = clamp(weather.cur.sunI / 2.7, 0.25, 1) * (weather.cached ? 0.86 : 0.5); for (const c of cars) { const s = Math.sin(c.h), z = Math.cos(c.h), a = 1 + c.air; c.shade.position.set((dx * z - dz * s) * a, 0.045 - c.air, (dx * s + dz * z) * a); c.shadeMat.opacity = c.dead > 0 ? 0 : o / (1 + c.air); } }
     heli.update(dt, G.t, q.x, q.z, night, fx, q.y, q, camState.low); track.waterMat.uniforms.heli.value.set(heli.pos.x, heli.pos.z, 1); if (track.grassU) track.grassU.heli.value.set(heli.pos.x, heli.pos.z);
-    if (inRace()) updateHud(dt); updateAudio();
+    if (inRace()) updateHud(dt); else demoTick(dt); updateAudio();
   }
   const n = weather.cur.night, U = post.u, me = G.humans[0], lava = track.theme.lava; U.bloomK.value = 0.1 + n * 0.16 + (lava ? 0.05 : 0); post.pre.uniforms.thr.value = lerp(1.9, 0.85, Math.max(n, lava ? 0.6 : 0)); U.expo.value = weather.cur.expo; U.time.value = G.t; U.rain.value = weather.cur.rain * (G.state === 'race' ? 0.6 : 1); U.warm.value = lava ? 0.1 : weather.key === 'sunset' ? 0.25 : 0; U.hurt.value = me && G.state === 'race' ? Math.max(0, me.damage - 65) / 35 * (0.7 + 0.3 * Math.sin(G.t * 7)) : 0;
   const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.mul.value = camState.low ? 0.9 : 1.1; fx.smoke.sunV.value.copy(weather.sunDir).transformDirection(camera.matrixWorldInverse); { const c = weather.cur.sun, m = Math.max(c.r, c.g, c.b, 0.01), k = clamp(weather.cur.sunI / 2.6, 0, 1); fx.smoke.warm.value.setRGB(lerp(0.8, c.r / m, k), lerp(0.84, c.g / m, k), lerp(0.9, c.b / m, k)); } fx.streaks.res.value.set(post.w, post.h); fx.fire.scale.value = ps * (camState.low ? 0.7 : 1); fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
@@ -941,6 +1008,6 @@ async function boot() {
   await goHome(null, bar); tick(1 / 60, false);
   try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]); } catch {} // compile shaders off the main thread where supported
   bar(1.176); tick(1 / 60); $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 500); last = performance.now(); requestAnimationFrame(loop); voice.load(); tiltSetup(); { const l = [MONACO, ...CLASSICS.map(c => c.id), ...Object.values(CUPS).flatMap(c => c.rounds.map(r => r.seed))], next = () => { const s = l.shift(); if (!s) return; if (!inRace()) generateLayout(s); setTimeout(next, inRace() ? 2000 : 60); if (inRace()) l.unshift(s); }; setTimeout(next, 1500); } /* maps are worked out ahead, one at a time, so menus open at once */
-  window.apex = { cal, calStart, calTick, tiltCal, tiltCentre, tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV };
+  window.apex = { cal, calStart, calTick, tiltCal, tiltCentre, tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV, demo, wake, director, starLap, earnStar, showResults, quickCfg, cockpit, CUPS };
 }
 boot();

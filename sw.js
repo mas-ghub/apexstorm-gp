@@ -3,9 +3,9 @@
 // so a push is all it takes. js/version.js only holds the number shown on screen: raise it with every push. Add any new file to FILES.
 const FILES = [
   './', 'style.css', 'fonts.css', 'manifest.webmanifest',
-  'js/app.js', 'js/main.js', 'js/kit.js', 'js/props.js', 'js/track.js', 'js/monaco.js', 'js/circuits.js', 'js/cars.js', 'js/fx.js', 'js/audio.js', 'js/voice.js', 'js/post.js', 'js/util.js', 'js/version.js', 'js/three.js',
+  'js/app.js', 'js/main.js', 'js/kit.js', 'js/props.js', 'js/track.js', 'js/monaco.js', 'js/circuits.js', 'js/survey.js', 'js/venues.js', 'js/landmarks.js', 'js/cockpit.js', 'js/director.js', 'js/cars.js', 'js/fx.js', 'js/audio.js', 'js/voice.js', 'js/post.js', 'js/util.js', 'js/version.js', 'js/three.js',
   'fonts/anybody.woff2', 'fonts/instrument-sans.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
-  'voices/lines.json', ...['lead', 'colour', 'eng', 'steward', 'kestrel', 'okafor', 'marlowe', 'ishida', 'varga', 'lindqvist', 'moreau'].map(v => `voices/${v}.mp3`),
+  'voices/lines.json', ...['lead', 'place', 'colour', 'eng', 'steward', 'kestrel', 'okafor', 'marlowe', 'ishida', 'varga', 'lindqvist', 'moreau'].map(v => `voices/${v}.mp3`),
 ];
 const PRE = 'apexstorm-', META = PRE + 'meta'; // other sites can share this address, so only touch caches with this prefix
 const read = async k => { const r = await (await caches.open(META)).match('./?' + k); return r ? r.text() : null; };

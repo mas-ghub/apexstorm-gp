@@ -1,9 +1,9 @@
 // Open-wheel racers with a soft-body lattice, plus driving physics.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, canvasTex, radialTex, lerp } from './util.js';
+import { clamp, canvasTex, radialTex, lerp, noise } from './util.js';
 import { ENV, NOISE, patch, swap, voxelize } from './kit.js';
-import { HALF_W, WALL } from './track.js';
+import { HALF_W, WALL, KERB } from './track.js';
 
 export const TEAMS = [
   { team: 'Solaris', driver: 'You',      a: 0xff2a1f, b: 0xffffff, num: 7,  hex: '#ff3b30' },
@@ -164,6 +164,8 @@ export const LIVERIES = [
   { name: 'Solaris', a: 0xff1a10, b: 0xffffff, pat: 0, lv: 1 }, { name: 'Midnight', a: 0x0b1030, b: 0xffc400, pat: 3, lv: 2 }, { name: 'Glacier', a: 0xe8f4ff, b: 0x0090ff, pat: 5, lv: 3 },
   { name: 'Citrus', a: 0xff7a00, b: 0x101014, pat: 1, lv: 4 }, { name: 'Voltage', a: 0x9dff00, b: 0x1a0040, pat: 2, lv: 5 }, { name: 'Flamingo', a: 0xff3d8a, b: 0xfff2c8, pat: 7, lv: 6 },
   { name: 'Phantom', a: 0x08080a, b: 0xff1530, pat: 4, lv: 8 }, { name: 'Champion', a: 0xffb000, b: 0xffffff, pat: 6, lv: 10 },
+  { name: 'Kerbstone', a: 0xffffff, b: 0xe01a1a, pat: 3, st: 3 }, { name: 'Tulip', a: 0xff6a00, b: 0x1a3fb0, pat: 5, st: 7 }, { name: 'Lagoon', a: 0x00b7a8, b: 0xff5fa2, pat: 2, st: 12 }, { name: 'Night Race', a: 0x12124a, b: 0x36f0ff, pat: 7, st: 18 },
+  { name: 'Ardennes', a: 0x0e4a2a, b: 0xffd21f, pat: 1, st: 25 }, { name: 'Flame Tower', a: 0xff2a00, b: 0xffc400, pat: 4, st: 33 }, { name: 'Sakura', a: 0xffb7d5, b: 0xb01050, pat: 6, st: 42 }, { name: 'Ice Blue', a: 0x9fe4ff, b: 0x0a2a6a, pat: 3, st: 52 }, { name: 'Royal', a: 0x4a0f8a, b: 0xffd76a, pat: 5, st: 63 }, { name: 'Triple Crown', a: 0xd9a514, b: 0x0a0a0a, pat: 7, st: 75 },
 ];
 let glowTex, beamTex, shadeTex;
 
@@ -318,6 +320,7 @@ export class Car {
     const pull = this.damage > 60 ? Math.sin(this.idx * 7) * 0.08 : 0;
     const target = -(this.steer + pull * clamp(sp / 20, 0, 1)) * rate * (vf < 0 ? -1 : 1);
     this.w += (target - this.w) * Math.min(1, dt * (this.human ? 20 : 11) * Math.min(1, surf + 0.1));
+    if (this.human && this.rough > 0.05 && this.air < 0.18) this.w += (Math.sin(this.x * 1.9 + this.z * 1.3) + Math.sin(this.x * 0.7 - this.z * 0.9)) * (this.rg ? 2.6 : 1.1) * this.rough * dt; // the wheel squirms in your hands
     this.h += this.w * dt;
     // rebuild velocity in the old frame so the rear can step out
     this.vx = fx * vf + rx * vl; this.vz = fz * vf + rz * vl;
@@ -333,16 +336,22 @@ export class Car {
     this.trk = track;     const L = track.L, i = this.sample, g = track.roadY(i, this.x, this.z), al = (this.vx * L.tx[i] + this.vz * L.tz[i]), rate = L.slope[i] * al; this.slope = L.slope[i] * (Math.sin(this.h) * L.tx[i] + Math.cos(this.h) * L.tz[i]);
     this.vy -= 14 * dt; this.y += this.vy * dt; this.landed = 0; if (this.y <= g) { if (this.air > 0.35) this.landed = rate - this.vy; this.y = g; this.vy = rate; } if (this.y > g + 6) this.y = g; this.air = this.y - g;
   }
+  // ridged kerbs and rutted grass: how far this bit of ground stands up under one tyre, in metres
+  bump(T, i, x, z) {
+    const L = T.L, o = Math.abs((x - L.x[i]) * -L.tz[i] + (z - L.z[i]) * L.tx[i]) - HALF_W, sp = Math.min(1, this.speed / 13); if (o < -0.1 || this.air > 0.2 || sp < 0.05) return 0;
+    if (T.kerbed[i] && o < KERB + 0.05) { this.rk += 0.25; return 0.05 * sp * Math.abs(Math.sin((i * L.step + (x - L.x[i]) * L.tx[i] + (z - L.z[i]) * L.tz[i]) * 3.5)); }
+    if (o < (T.kerbed[i] ? KERB : 0.25)) return 0; const k = T.street ? 0.3 : 1; this.rg += 0.25 * k; return sp * k * (0.13 * noise(x * 0.75, z * 0.75) + 0.075 * noise(x * 2.3 + 7, z * 2.3));
+  }
   sync(dt, t = 0) {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     // every tyre stands on the surface that is drawn under it; the chassis settles across the four of them
-    const T = this.trk, gy = this.gy ||= [0, 0, 0, 0]; let up = this.y + 0.07, pt = -this.slope, rl = 0;
+    this.rk = this.rg = 0; const T = this.trk, gy = this.gy ||= [0, 0, 0, 0]; let up = this.y + 0.07, pt = -this.slope, rl = 0;
     if (T && this.dead <= 0 && T.kerbed) {
-      let ia = this.sample; this.wheels.forEach((w, i) => { const x = this.x + w.x * fz + w.z * fx, z = this.z - w.x * fx + w.z * fz; if (i % 2 === 0) ia = T.nearest(x, z, this.sample, 4); gy[i] = T.surfaceY(ia, x, z); });
+      let ia = this.sample; this.wheels.forEach((w, i) => { const x = this.x + w.x * fz + w.z * fx, z = this.z - w.x * fx + w.z * fz; if (i % 2 === 0) ia = T.nearest(x, z, this.sample, 4); gy[i] = T.surfaceY(ia, x, z) + this.bump(T, ia, x, z); });
       up = (gy[0] + gy[1] + gy[2] + gy[3]) / 4 + this.air; pt = Math.atan2(gy[2] + gy[3] - gy[0] - gy[1], 2 * (AX[0] - AX[1])); rl = Math.atan2(gy[1] + gy[3] - gy[0] - gy[2], 2 * (TX[0] + TX[1]));
     }
     const ease = dt ? 1 - Math.exp(-dt * 26) : 1; this.pitch = lerp(this.pitch || 0, clamp(pt + (this.air > 0.15 ? 0.05 : 0), -0.3, 0.3), ease); this.roll = lerp(this.roll || 0, clamp(rl, -0.2, 0.2), ease); this.rise = lerp(this.rise ?? 0, up - this.y, ease);
-    const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
+    this.rough = lerp(this.rough || 0, this.dead > 0 || this.air > 0.2 ? 0 : Math.min(1, this.rk * 0.75 + this.rg) * Math.min(1, this.speed / 24), Math.min(1, dt * 14)); const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
     const vf = this.vx * fx + this.vz * fz;
     this.body.rotation.z = lerp(this.body.rotation.z, clamp(this.w * this.speed * 0.0011, -0.07, 0.07), 0.15);
     this.body.rotation.x = lerp(this.body.rotation.x, (this.brake ? 0.022 : 0) - (this.boosting ? 0.02 : 0), 0.1);

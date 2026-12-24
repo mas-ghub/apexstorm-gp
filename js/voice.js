@@ -1,6 +1,6 @@
 // One voice at a time, always. Lines are decoded before they are scheduled, so slow devices never overlap.
-export const WHO = { lead: 'Commentary', colour: 'Commentary', eng: 'Your engineer', steward: 'Race control' };
-const FILES = [['lead'], ['eng', 'colour'], ['kestrel', 'okafor', 'marlowe', 'ishida', 'varga', 'lindqvist', 'moreau', 'steward']];
+export const WHO = { lead: 'Commentary', place: 'Commentary', colour: 'Commentary', eng: 'Your engineer', steward: 'Race control' };
+const FILES = [['lead'], ['place'], ['eng', 'colour'], ['kestrel', 'okafor', 'marlowe', 'ishida', 'varga', 'lindqvist', 'moreau', 'steward']];
 export class Voice {
   constructor(audio) { this.a = audio; this.on = true; this.lines = null; this.buf = {}; this.cur = null; this.next1 = null; this.last = {}; this.cool = {}; this.freeAt = 0; this.token = 0; this.onLine = this.onEnd = null; }
   async load() { // most-needed speakers first, in the background
@@ -24,7 +24,7 @@ export class Voice {
     const me = ++this.token; this.cur = item; const alive = () => me === this.token;
     for (const [s, c] of item.lines) {
       const l = this.choose(s, c), b = await this.decode(s, l); if (!alive()) return;
-      const radio = s !== 'lead' && s !== 'colour', dur = b ? b.duration : l[3]; this.speaker = s; this.onLine?.(s, l[0], dur);
+      const radio = s !== 'lead' && s !== 'colour' && s !== 'place', dur = b ? b.duration : l[3]; this.speaker = s; this.onLine?.(s, l[0], dur);
       if (b) await new Promise(done => { const x = this.a.ctx, src = this.src = x.createBufferSource(); src.buffer = b; src.connect(this.a.voiceBus); this.a.duck(true); if (radio) this.a.radioClick(x.currentTime); src.onended = done; src.start(x.currentTime + (radio ? 0.08 : 0)); if (c === 'youwin' || c === 'takelead' || c === 'go' || c === 'champion') this.a.sfx('roar'); });
       else await new Promise(done => setTimeout(done, dur * 1000));
       if (!alive()) return; this.src = null; await new Promise(d => setTimeout(d, 110)); if (!alive()) return;
