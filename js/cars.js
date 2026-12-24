@@ -1,7 +1,7 @@
 // Open-wheel racers with a soft-body lattice, plus driving physics.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, canvasTex, radialTex, lerp, noise } from './util.js';
+import { clamp, canvasTex, radialTex, lerp, noise, smooth } from './util.js';
 import { ENV, NOISE, patch, swap, voxelize } from './kit.js';
 import { HALF_W, WALL, KERB } from './track.js';
 
@@ -135,7 +135,7 @@ function carMat(t, numTex, pat, soft) {
   patch(m, 'car', { ...u, uVox: ENV.uVox }, sh => {
     sh.vertexShader = `attribute float mt;varying float vMt;varying vec3 vL;varying vec2 vNu;uniform vec3 uN[15];
 vec3 soft(vec3 p){float x=clamp(p.x,-1.15,1.15)/1.15,z=clamp(p.z,-2.8,2.85);int xi=x<0.?0:1;float u=x<0.?x+1.:x;int zi=z<-1.4?0:z<0.?1:z<1.4?2:3;float v=z<-1.4?(z+2.8)/1.4:z<0.?(z+1.4)/1.4:z<1.4?z/1.4:(z-1.4)/1.45;
-int b=zi*3+xi;vec3 o=mix(mix(uN[b],uN[b+1],u),mix(uN[b+3],uN[b+4],u),v);return o+vec3(1.,.6,0.)*(abs(o.x)+abs(o.z))*sin(dot(p,vec3(41.,67.,23.)))*.16;}
+int b=zi*3+xi;return mix(mix(uN[b],uN[b+1],u),mix(uN[b+3],uN[b+4],u),v);}
 ` + swap(sh.vertexShader, [['#include <begin_vertex>', '#include <begin_vertex>\nvL=position;vMt=mt;vNu=uv;transformed+=soft(position);']]);
     sh.fragmentShader = 'uniform vec3 uP,uA;uniform int uPat;uniform float uRain,uVox,uEye;uniform sampler2D uNum;varying float vMt;varying vec3 vL;varying vec2 vNu;\nfloat aa(float d){return clamp(d/max(fwidth(d),1e-4)+.5,0.,1.);}\n' + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>
       int mm=int(vMt+.5);if(uEye>.5&&abs(vL.x)<.3){if(mm==7||mm==4||(mm==8&&vL.y>.68&&vL.z>.18&&vL.z<.46)||(mm==9&&vL.z>.27))discard;if(mm==2&&abs(vL.x)<.05&&vL.z>.44&&vL.y<.995&&mod(gl_FragCoord.x+gl_FragCoord.y,2.)<1.)discard;}/* no helmet when you are inside it */float aR=.27,aM=.32,aC=1.;vec3 aE=vec3(0.);vec3 P0=uVox>.5?(floor(vL/.105)+.5)*.105:vL;if(uVox>.5&&mm==6)mm=1;
@@ -174,22 +174,15 @@ const NX = [-1.15, 0, 1.15], NZ = [-2.8, -1.4, 0, 1.4, 2.85];
 class SoftBody { // a 15-node spring lattice; the graphics chip bends the bodywork from these 15 points
   constructor() { this.n = []; for (const z of NZ) for (const x of NX) this.n.push({ x, z, o: [0, 0, 0], v: [0, 0, 0], p: [0, 0, 0] }); this.u = this.n.map(() => new THREE.Vector3()); this.awake = 0; }
   // local-space blow: direction (dx,dz) is where the metal is pushed
+  // The bodywork flexes for an instant and springs straight back: a car always looks right, however rough the race.
   hit(lx, lz, dx, dz, s) {
-    for (const n of this.n) {
-      const k = Math.max(0, 1 - Math.hypot(n.x - lx, n.z - lz) / 2.3);
-      if (!k) continue;
-      n.v[0] += dx * s * k * 0.55; n.v[2] += dz * s * k * 0.55; n.v[1] += (Math.random() - 0.35) * s * k * 0.22;
-      const dent = Math.max(0, s - 5) * k * 0.018;
-      n.p[0] = clamp(n.p[0] + dx * dent, -0.42, 0.42);
-      n.p[2] = clamp(n.p[2] + dz * dent, -0.6, 0.6);
-      n.p[1] = clamp(n.p[1] + (Math.random() - 0.5) * dent * 1.4, -0.22, 0.3);
-    }
-    this.awake = 1.4;
+    s = Math.min(s, 26); for (const n of this.n) { const k = Math.max(0, 1 - Math.hypot(n.x - lx, n.z - lz) / 2.3); if (!k) continue; n.v[0] += dx * s * k * 0.075; n.v[2] += dz * s * k * 0.05; n.v[1] += (Math.random() - 0.4) * s * k * 0.03; }
+    this.awake = 0.9;
   }
   reset() { for (const n of this.n) { n.o.fill(0); n.v.fill(0); n.p.fill(0); } this.awake = 0.1; }
   update(dt) {
     if (this.awake <= 0) return false;
-    this.awake -= dt;
+    this.awake -= dt; if (this.awake <= 0) { this.reset(); this.awake = 0; for (const u of this.u) u.set(0, 0, 0); return false; } // settle exactly
     const h = Math.min(dt, 1 / 30);
     for (let i = 0; i < 15; i++) {
       const n = this.n[i];
@@ -197,8 +190,8 @@ class SoftBody { // a 15-node spring lattice; the graphics chip bends the bodywo
         let nb = 0, c = 0;
         for (const j of [i - 3, i + 3, i % 3 ? i - 1 : -1, i % 3 < 2 ? i + 1 : -1]) if (j >= 0 && j < 15) { nb += this.n[j].o[a] - this.n[j].p[a]; c++; }
         const d = n.o[a] - n.p[a];
-        n.v[a] += (-d * 190 + (nb / c - d) * 60 - n.v[a] * 8.5) * h;
-        n.o[a] = clamp(n.o[a] + n.v[a] * h, -0.75, 0.75);
+        n.v[a] += (-d * 420 + (nb / c - d) * 160 - n.v[a] * 15) * h;
+        n.o[a] = clamp(n.o[a] + n.v[a] * h, -0.05, 0.05);
       }
     }
     for (let i = 0; i < 15; i++) this.u[i].fromArray(this.n[i].o);
@@ -353,8 +346,8 @@ export class Car {
     const ease = dt ? 1 - Math.exp(-dt * 26) : 1; this.pitch = lerp(this.pitch || 0, clamp(pt + (this.air > 0.15 ? 0.05 : 0), -0.3, 0.3), ease); this.roll = lerp(this.roll || 0, clamp(rl, -0.2, 0.2), ease); this.rise = lerp(this.rise ?? 0, up - this.y, ease);
     this.rough = lerp(this.rough || 0, this.dead > 0 || this.air > 0.2 ? 0 : Math.min(1, this.rk * 1.3 + this.rg) * Math.min(1, this.speed / 24), Math.min(1, dt * 14)); const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
     const vf = this.vx * fx + this.vz * fz;
-    this.body.rotation.z = lerp(this.body.rotation.z, clamp(this.w * this.speed * 0.0011, -0.07, 0.07), 0.15);
-    this.body.rotation.x = lerp(this.body.rotation.x, (this.brake ? 0.022 : 0) - (this.boosting ? 0.02 : 0), 0.1);
+    this.body.rotation.z = lerp(this.body.rotation.z, clamp(this.w * this.speed * 0.0005, -0.022, 0.022), 0.15);
+    this.body.rotation.x = lerp(this.body.rotation.x, (this.brake ? 0.009 : 0) - (this.boosting ? 0.008 : 0), 0.1);
     const g = Math.max(0, vf);
     const bands = [0, 11, 20, 29, 38, 47, 55, 64, 90];
     let gear = 1; while (gear < 8 && g > bands[gear]) gear++;
@@ -363,12 +356,11 @@ export class Car {
     if (gear === 1) this.rpm = 0.22 + g / 11 * 0.7 + (this.speed < 2 ? this.throttle * 0.35 : 0);
 
     this.soft.update(dt);
+    { const v = Math.max(this.speed, 4), geo = Math.atan(3.58 * this.w / v), most = lerp(0.3, 0.075, smooth((this.speed - 6) / 40)); const want = clamp(geo * 1.5 - this.steer * most * 0.55, -most, most); this.lock = dt ? (this.lock || 0) + (want - (this.lock || 0)) * (1 - Math.exp(-dt * 14)) : want; }
     this.wheels.forEach((w, i) => {
       w.spin.rotation.x += vf * dt / RF;
-      if (i < 2) w.steer.rotation.y = -this.steer * 0.42;
-      const n = this.soft.n[(w.z > 0 ? 9 : 3) + (w.x > 0 ? 2 : 0)];
-      const ly = T && this.dead <= 0 ? ((gy[i] + w.r - 0.008 - gyr + w.z * sp0) / cp0 - w.x * sr0) / cr0 : w.r; w.steer.position.set(w.x + n.o[0] * 0.55, clamp(ly, w.r - 0.13, w.r + 0.2), w.z + n.o[2] * 0.45);
-      w.steer.rotation.z = n.p[0] * 0.55 + n.o[1] * 0.3;
+      if (i < 2) w.steer.rotation.y = this.lock;
+      const ly = T && this.dead <= 0 ? ((gy[i] + w.r - 0.008 - gyr + w.z * sp0) / cp0 - w.x * sr0) / cr0 : w.r; w.steer.position.set(w.x, clamp(ly, w.r - 0.09, w.r + 0.11), w.z);
     });
     this.hot = clamp(this.hot + (this.brake * clamp(this.speed / 30, 0, 1) * 1.7 - 0.55) * dt, 0, 1); const W = this.uW; W.uSpin.value = clamp((Math.abs(vf) - 7) / 34, 0, 0.93); W.uHot.value = this.hot; W.uTread.value = this.wetness > 0.3 ? 1 : 0; W.uBand.value.setHex(this.wetness > 0.8 ? 0x1f6bff : this.wetness > 0.3 ? 0x19b34a : BANDS[this.idx % 3]);
     this.mat.userData.u.uRain.value = this.brake ? 9 : this.rainLight && Math.floor(t * 7) % 2 ? 7 : 0.5;
