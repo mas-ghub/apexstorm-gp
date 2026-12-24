@@ -14,7 +14,7 @@ export class Cockpit {
       put(new THREE.CapsuleGeometry(0.026, 0.034, 5, 12), '#d8231c', s * 0.112, -0.002, -0.006, 0.2, 0, s * 0.22, [1, 1, 1.15]); // gloves
       for (let i = 0; i < 4; i++) put(new THREE.CapsuleGeometry(0.0088, 0.024, 4, 8), i % 2 ? '#e6e6e6' : '#d8231c', s * 0.103, 0.024 - i * 0.0165, 0.018, 0, s * 0.5, Math.PI / 2);
       put(new THREE.CapsuleGeometry(0.0095, 0.026, 4, 8), '#e6e6e6', s * 0.084, 0.03, -0.018, 0, 0, s * 0.95); // thumbs
-      put(new THREE.CylinderGeometry(0.03, 0.041, 0.12, 14), '#1a3a8c', s * 0.128, -0.052, -0.052, 1.15, s * -0.35, 0); // cuffs
+put(new THREE.CylinderGeometry(0.026, 0.034, 0.05, 14), '#15171b', s * 0.121, -0.03, -0.028, 1.15, s * -0.3, 0); // cuffs
       put(new THREE.BoxGeometry(0.036, 0.05, 0.004), '#c9ced4', s * 0.066, 0.012, 0.03, 0, s * 0.2, 0); // shift paddles
     }
     const B = [['#e8332a', -0.062, 0.036], ['#1fb35a', 0.062, 0.036], ['#ffd21f', -0.066, 0.012], ['#2f86ff', 0.066, 0.012], ['#ff8a1f', -0.058, -0.012], ['#f2f2f2', 0.058, -0.012]]; for (const [c, x, y] of B) put(new THREE.CylinderGeometry(0.0062, 0.0062, 0.007, 12), c, x, y, -0.014, Math.PI / 2);
@@ -22,7 +22,7 @@ export class Cockpit {
     const m = this.mesh = new THREE.Mesh(merge(L), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.08 })); m.frustumCulled = false; w.add(m);
     const cv = this.cv = document.createElement('canvas'); cv.width = 256; cv.height = 160; this.g2 = cv.getContext('2d'); this.tex = new THREE.CanvasTexture(cv); this.tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Mesh(new THREE.PlaneGeometry(0.086, 0.054), new THREE.MeshBasicMaterial({ map: this.tex })); s.rotation.y = Math.PI; s.position.set(0, 0.018, -0.0135); s.frustumCulled = false; w.add(s);
-    w.position.set(0, 0.742, 0.365); w.rotation.order = 'YXZ'; w.rotation.x = 0.42; g.add(w); g.visible = false; this.was = '';
+    w.position.set(0, 0.752, 0.345); w.rotation.order = 'YXZ'; w.rotation.x = 0.42; g.add(w); g.visible = false; this.was = '';
   }
   update(c, steer, kmh) {
     this.wheel.rotation.z = (this.a = (this.a || 0) + (steer * 1.75 - (this.a || 0)) * 0.35);

@@ -153,7 +153,7 @@ function lineUp(cfg) { // put the field on the grid of the current track
 // attract mode: leave the home screen alone and the menus make way for a broadcast that tours the circuits
 const demo = { idle: 0, on: false, t: 0, busy: false, seen: [], hud: 0, lead: null };
 function wake() { demo.idle = 0; if (!demo.on) return false; demo.on = false; document.body.classList.remove('attract'); voice.clear(); return true; }
-function demoCard() { const L = track.L, S = L.survey; $('at-name').textContent = L.name; $('at-sub').textContent = [L.country, L.km && L.km.toFixed(1) + ' km', S && S.climb > 6 && Math.round(S.climb) + ' m of climb', WEATHER[G.cfg.wx].label.toLowerCase()].filter(Boolean).join(', '); $('at-card').classList.remove('go'); void $('at-card').offsetWidth; $('at-card').classList.add('go'); }
+function demoCard() { const L = track.L, S = L.survey; $('at-name').textContent = L.name; $('at-sub').textContent = [L.country, L.km && L.km.toFixed(1) + ' km', S && S.climb > 6 && Math.round(S.climb) + ' m of climb', WEATHER[G.cfg.wx].label.toLowerCase()].filter(Boolean).join(', '); $('at-card').classList.remove('in'); void $('at-card').offsetWidth; $('at-card').classList.add('in'); }
 async function demoNext() {
   demo.busy = true; document.body.classList.add('fade'); await new Promise(r => setTimeout(r, 420)); let left = CALENDAR.filter(n => !demo.seen.includes(n) && n !== track.L.name); if (!left.length) { demo.seen = []; left = CALENDAR.filter(n => n !== track.L.name); }
   const n = pick(left); demo.seen.push(n); if (demo.on && G.state === 'home') { await goHome(calendarCfg(n, chance(0.3) ? { wx: pick(['rain', 'sunset', 'clear', 'night']) } : {}), () => {}); demo.t = 0; demoCard(); voice.say('place', 'in_' + n, 0, 0); } document.body.classList.remove('fade'); demo.busy = false;
@@ -410,7 +410,7 @@ function near(x, z) { return clamp(1 - Math.hypot(x - camState.x, z - camState.z
 let lastCrashSfx = 0;
 function damage(c, amt) {
   if (!G.go || c.dead > 0 || c.ghost > 0 || c.finished) return;
-  const mul = G.state === 'home' ? 2.8 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
+  const mul = G.state === 'home' ? 2 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
   c.damage += amt * mul;
   if (c.damage > 55 && c.frontWing.visible) {
     c.frontWing.visible = false;
@@ -459,7 +459,7 @@ function onCarHit(a, b, rel, x, z, blame) {
     damage(c, Math.max(0, rel - 6) * 0.55);
     if (c.human && rel > 9) { fx.shake = Math.max(fx.shake, rel / 45); navigator.vibrate?.(40); }
   }
-  if (G.state === 'home' && rel > 9) { director.event('touch', blame || a); if (demo.on && near(x, z) > 0.4) voice.say('lead', 'contact', 0, 18); }
+  if (G.state === 'home' && rel > 10) { if (G.t - (G.touchAt || -9) > 6) { G.touchAt = G.t; director.event('touch', blame || a); } if (demo.on && near(x, z) > 0.4) voice.say('lead', 'contact', 0, 18); }
   if (G.state === 'race' && rel > 5) argument(a, b, rel, blame);
 }
 function argument(a, b, rel, blame) {
@@ -930,7 +930,7 @@ function updateCamera(dt) {
   else { if (me.dead > 0 && (S === 'onboard' || S === 'chase' || S === 'immersive')) { const a = G.t * 0.7; v = { pos: V3(me.x + Math.sin(a) * 11, me.y + 5, me.z + Math.cos(a) * 11), tgt: V3(me.x, me.y + 1, me.z), fov: 55, low: 1, rate: 4 }; } else v = shoot(S, me, dt); }
   cut = cut || v.cut; const k = cut || v.hard ? 1 : 1 - Math.exp(-dt * v.rate), ox = cam.tgt.x, oz = cam.tgt.z; cam.snap = false;
   if (cut || v.hard) { cam.pos.copy(v.pos); cam.tgt.copy(v.tgt); cam.fov = v.fov; } else { cam.pos.lerp(v.pos, k); cam.tgt.lerp(v.tgt, k); cam.fov += (v.fov - cam.fov) * k; }
-  { const im = cam.mode === 'immersive' && inRace() && !!v.near, m = me || all[0]; if (cockpit.group.visible !== im) { cockpit.group.visible = im; document.body.classList.toggle('visor', im); if (im) m.body.add(cockpit.group); } if (im) { if (cockpit.group.parent !== m.body) m.body.add(cockpit.group); cockpit.update(m, m.steer, m.speed * 5 / G.pace); } }
+  { const im = cam.mode === 'immersive' && inRace() && !!v.near, m = me || all[0]; if (cockpit.group.visible !== im) { cockpit.group.visible = im; document.body.classList.toggle('visor', im); for (const c of all) c.mat.userData.u.uEye.value = im && c === m ? 1 : 0; if (im) m.body.add(cockpit.group); } if (im) { if (cockpit.group.parent !== m.body) m.body.add(cockpit.group); cockpit.update(m, m.steer, m.speed * 5 / G.pace); } }
   const bump = inRace() && cam.car ? (cam.car.rough || 0) * { chase: 0.075, onboard: 0.05, immersive: 0.03, heli: 0.1, tv: 0, top: 0.42 }[cam.mode] || 0 : 0, sh = fx.shake * (v.low ? 0.22 : 1.7) + bump, dir = cam.tgt.clone().sub(cam.pos), D = dir.length(); dir.y = 0; dir.normalize();
   camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh * 0.6, cam.pos.z + (Math.random() - 0.5) * sh); camera.lookAt(cam.tgt); if (v.roll) camera.rotateZ(v.roll);
   const nr = v.near || (v.low ? 0.25 : 4); if (camera.fov !== cam.fov || camera.near !== nr) { camera.fov = cam.fov; camera.near = nr; camera.updateProjectionMatrix(); }

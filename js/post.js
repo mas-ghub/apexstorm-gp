@@ -144,8 +144,8 @@ export class Post {
     for (let i = 0; i < 3; i++) {
       const s = this.shocks[i], v = this.u.shock.value[i];
       if (!s) { v.w = 0; continue; }
-      const p = s.p.clone().project(cam); const k = s.t / 0.75;
-      v.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, (1 - (1 - k) ** 2) * 26 / (cam.position.y * tanY * 1.6), (1 - k) * s.s);
+      const far = s.p.distanceTo(cam.position), p = s.p.clone().project(cam); const k = s.t / 0.75; if (p.z > 1 || far > 170) { v.w = 0; continue; }
+      v.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, (1 - (1 - k) ** 2) * 16 / (Math.max(far, 9) * tanY), (1 - k) * s.s * Math.min(1, far / 30));
     }
     this.u.tS.value = this.rt.texture;
     this.pass(this.final, null);

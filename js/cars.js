@@ -131,14 +131,14 @@ function wheelMaterial() { // one per car, all sharing a single compiled shader
 }
 const BANDS = [0xff2a22, 0xffc814, 0xf2f2f2];
 function carMat(t, numTex, pat, soft) {
-  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide }), u = m.userData.u = { uP: { value: new THREE.Color(t.a) }, uA: { value: new THREE.Color(t.b) }, uPat: { value: pat }, uRain: { value: 0.3 }, uNum: { value: numTex }, uN: { value: soft } };
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, side: THREE.DoubleSide }), u = m.userData.u = { uP: { value: new THREE.Color(t.a) }, uA: { value: new THREE.Color(t.b) }, uPat: { value: pat }, uRain: { value: 0.3 }, uEye: { value: 0 }, uNum: { value: numTex }, uN: { value: soft } };
   patch(m, 'car', { ...u, uVox: ENV.uVox }, sh => {
     sh.vertexShader = `attribute float mt;varying float vMt;varying vec3 vL;varying vec2 vNu;uniform vec3 uN[15];
 vec3 soft(vec3 p){float x=clamp(p.x,-1.15,1.15)/1.15,z=clamp(p.z,-2.8,2.85);int xi=x<0.?0:1;float u=x<0.?x+1.:x;int zi=z<-1.4?0:z<0.?1:z<1.4?2:3;float v=z<-1.4?(z+2.8)/1.4:z<0.?(z+1.4)/1.4:z<1.4?z/1.4:(z-1.4)/1.45;
 int b=zi*3+xi;vec3 o=mix(mix(uN[b],uN[b+1],u),mix(uN[b+3],uN[b+4],u),v);return o+vec3(1.,.6,0.)*(abs(o.x)+abs(o.z))*sin(dot(p,vec3(41.,67.,23.)))*.16;}
 ` + swap(sh.vertexShader, [['#include <begin_vertex>', '#include <begin_vertex>\nvL=position;vMt=mt;vNu=uv;transformed+=soft(position);']]);
-    sh.fragmentShader = 'uniform vec3 uP,uA;uniform int uPat;uniform float uRain,uVox;uniform sampler2D uNum;varying float vMt;varying vec3 vL;varying vec2 vNu;\nfloat aa(float d){return clamp(d/max(fwidth(d),1e-4)+.5,0.,1.);}\n' + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>
-      int mm=int(vMt+.5);float aR=.27,aM=.32,aC=1.;vec3 aE=vec3(0.);vec3 P0=uVox>.5?(floor(vL/.105)+.5)*.105:vL;if(uVox>.5&&mm==6)mm=1;
+    sh.fragmentShader = 'uniform vec3 uP,uA;uniform int uPat;uniform float uRain,uVox,uEye;uniform sampler2D uNum;varying float vMt;varying vec3 vL;varying vec2 vNu;\nfloat aa(float d){return clamp(d/max(fwidth(d),1e-4)+.5,0.,1.);}\n' + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>
+      int mm=int(vMt+.5);if(uEye>.5&&abs(vL.x)<.3){if(mm==7||mm==4||(mm==8&&vL.y>.68&&vL.z>.18&&vL.z<.46)||(mm==9&&vL.z>.27))discard;if(mm==2&&abs(vL.x)<.05&&vL.z>.44&&vL.y<.995&&mod(gl_FragCoord.x+gl_FragCoord.y,2.)<1.)discard;}/* no helmet when you are inside it */float aR=.27,aM=.32,aC=1.;vec3 aE=vec3(0.);vec3 P0=uVox>.5?(floor(vL/.105)+.5)*.105:vL;if(uVox>.5&&mm==6)mm=1;
       if(mm==0){float s=abs(P0.x),z=P0.z,m=0.;
         if(uPat==0){m=aa(.09-abs(fract((z-s*1.3)*.62)-.5))*aa(.3-z);m=max(m,aa(z-2.15));}
         else if(uPat==1){m=aa(sin(z*2.2)*.2+.36-s-.1)*aa(.2-z);m=max(m,aa(z-1.9));}
@@ -351,7 +351,7 @@ export class Car {
       up = (gy[0] + gy[1] + gy[2] + gy[3]) / 4 + this.air; pt = Math.atan2(gy[2] + gy[3] - gy[0] - gy[1], 2 * (AX[0] - AX[1])); rl = Math.atan2(gy[1] + gy[3] - gy[0] - gy[2], 2 * (TX[0] + TX[1]));
     }
     const ease = dt ? 1 - Math.exp(-dt * 26) : 1; this.pitch = lerp(this.pitch || 0, clamp(pt + (this.air > 0.15 ? 0.05 : 0), -0.3, 0.3), ease); this.roll = lerp(this.roll || 0, clamp(rl, -0.2, 0.2), ease); this.rise = lerp(this.rise ?? 0, up - this.y, ease);
-    this.rough = lerp(this.rough || 0, this.dead > 0 || this.air > 0.2 ? 0 : Math.min(1, this.rk * 0.75 + this.rg) * Math.min(1, this.speed / 24), Math.min(1, dt * 14)); const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
+    this.rough = lerp(this.rough || 0, this.dead > 0 || this.air > 0.2 ? 0 : Math.min(1, this.rk * 1.3 + this.rg) * Math.min(1, this.speed / 24), Math.min(1, dt * 14)); const gyr = this.y + this.rise; this.group.position.set(this.x, gyr, this.z); this.group.rotation.set(this.pitch, this.h, this.roll, 'YXZ'); const sp0 = Math.sin(this.pitch), cp0 = Math.cos(this.pitch), sr0 = Math.sin(this.roll), cr0 = Math.cos(this.roll);
     const vf = this.vx * fx + this.vz * fz;
     this.body.rotation.z = lerp(this.body.rotation.z, clamp(this.w * this.speed * 0.0011, -0.07, 0.07), 0.15);
     this.body.rotation.x = lerp(this.body.rotation.x, (this.brake ? 0.022 : 0) - (this.boosting ? 0.02 : 0), 0.1);
