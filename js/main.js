@@ -147,7 +147,7 @@ function lineUp(cfg) { // put the field on the grid of the current track
   G.pace = humans ? save.settings.pace : 1; for (const c of all) c.pace = G.pace; weather.redraw = 2;
   Object.assign(G, { order: [...cars], go: false, fastest: 0, raceT: 0, wxDone: false, paused: false, lastPos: null, finishCount: 0, lights: 0, out: [], offences: 0, rowing: 0, slow: 0, style: 0, combo: 0, nextOut: 26, ghostRec: [], flew: false, worst: 0, towT: 0 });
   G.twister = cfg.hazards && chance(cfg.mode ? 0.6 : 0.75) ? { i: track.L.n * 0.55, x: 0, z: 0, y: 0, on: false } : null;
-  G.newStars = []; G.nearMiss = null; director.reset(); track.setLamps(0); setupGhost(cfg); buildMinimap(); document.documentElement.style.setProperty('--ui', THEMES[cfg.theme].ui);
+  G.newStars = []; G.nearMiss = null; director.reset(); tilt.yaw0 = tilt.yaw; track.setLamps(0); setupGhost(cfg); buildMinimap(); document.documentElement.style.setProperty('--ui', THEMES[cfg.theme].ui);
   const p = all[order[0]]; camState.x = p.x; camState.y = p.y; camState.z = p.z; heli.pos.set(p.x - 30, p.y + 17, p.z - 30);
 }
 // attract mode: leave the home screen alone and the menus make way for a broadcast that tours the circuits
@@ -224,10 +224,13 @@ function steerMove(e) {
 }
 
 // ---- tilt: turn the device like a steering wheel. Works wherever the browser passes the motion sensor to the page.
-const tilt = { state: 'checking', raw: 0, seen: 0, perm: null, can: null, armed: false, log: [] };
-const osAngle = () => screen.orientation?.angle ?? window.orientation ?? 0, screenAngle = () => cal.step ? cal.a : osAngle(); // a big turn can make the iPad flip its screen: while calibrating, that is ignored
-// Centre is true level, measured against gravity, unless you calibrate. It is never guessed from how the iPad happens to be held at some moment.
-const tiltCal = () => { const c = save.settings.cal; return c ? { z: Math.abs((c.a - screenAngle()) % 180) < 1 ? c.z : 0, l: c.l, r: c.r } : { z: 0, l: 22, r: 22 }; };
+const tilt = { state: 'checking', raw: 0, seen: 0, perm: null, can: null, armed: false, log: [], frame: null, off: 0, lean: 0 };
+// Which way up the picture is: read from gravity, never from the browser, because home-screen apps on the iPad can report the wrong angle.
+// 0 portrait, 90 and 270 landscape, 180 upside down. Until the sensor has spoken, the browser's word and the shape of the window have to do.
+const osAngle = () => ((screen.orientation?.angle ?? window.orientation ?? 0) % 360 + 360) % 360, guessAngle = () => { const a = osAngle(); return innerWidth > innerHeight * 1.05 && a % 180 === 0 && screen.width < 1400 && isTouch ? 90 : a; }, screenAngle = () => tilt.frame ?? guessAngle();
+const calKey = () => screenAngle() % 180 ? 'land' : 'port';
+// Centre is true level, measured against gravity, unless you calibrate. Portrait and landscape are calibrated separately.
+const tiltCal = () => { const c = save.settings.cals?.[calKey()], o = save.settings.cals?.[calKey() === 'land' ? 'port' : 'land']; return c || { z: 0, l: o?.l || 22, r: o?.r || 22 }; };
 const tiltMean = (from, to = 0) => { const n = performance.now(), l = tilt.log.filter(q => q[0] >= n - from && q[0] <= n - to); return l.length ? l.reduce((a, q) => a + q[1], 0) / l.length : tilt.raw; };
 const permOf = r => typeof r === 'string' ? r : r?.motion?.state ?? r?.motion ?? r?.state ?? null;
 async function tiltSetup() { // can this view ever have motion?
@@ -236,11 +239,16 @@ async function tiltSetup() { // can this view ever have motion?
   await Promise.race([wait, new Promise(r => setTimeout(r, 4000))]); if (tilt.state === 'checking') tilt.state = tilt.can === 'unavailable' ? 'unavailable' : tilt.can === 'denied' ? 'denied' : tilt.can === 'granted' ? 'ready' : 'off'; tiltNote();
   wait.then(() => { if (tilt.can === 'unavailable' && tilt.state !== 'on') { tilt.state = 'unavailable'; tiltNote(); } });
 }
-const level3 = (x, y, z, yaw = null) => { // world "up" in device axes -> how far the right-hand edge has dropped, in degrees
-  const a = screenAngle() * Math.PI / 180, side = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a), flat = Math.asin(clamp(side, -1, 1)), upright = Math.atan2(side, Math.max(Math.abs(up), 0.02)), w = smooth((Math.hypot(side, up) - 0.3) / 0.35); // held up, this is the turn of the wheel itself, however far back you lean it; laid flat, it is how far one edge drops
-  const now = performance.now(), dt = now - tilt.seen; let turn = 0;
+const level3 = (x, y, z, yaw = null) => { // world "up" in device axes -> how far the wheel is turned, in degrees, right positive
+  const now = performance.now(), dt = now - tilt.seen, held = Math.hypot(x, y); tilt.lean = Math.atan2(held, Math.abs(z)) * 57.3;
+  const dir = Math.atan2(x, y) * 57.3, near = Math.round(dir / 90) * 90, best = (near % 360 + 360) % 360; // the edge that points up is the top of the picture
+  if (tilt.frame === null) { if (held > 0.12) { const wide = innerWidth > innerHeight; tilt.frame = held > 0.47 || /iP(ad|hone)|Macintosh/.test(navigator.userAgent) === false ? best : wide ? x > 0 ? 90 : 270 : y > 0 ? 0 : 180; } }
+  else if (best === tilt.frame || held < 0.47) tilt.off = 0; // lying nearly flat, a dipped edge looks just like a turned picture, so nothing changes there
+  else { tilt.off += Math.min(dt, 200); const race = inRace() && !G.paused; if (cal.step < 2 && tilt.off > (race ? 1600 : 350) && Math.abs(dir - near) < (race ? 24 : 40)) { tilt.frame = best; tilt.off = 0; tilt.log.length = 0; if (cal.step === 1) calPose(); } } // and a big turn of the wheel is not a turn of the picture
+  const a = screenAngle() * Math.PI / 180, side = x * Math.cos(a) - y * Math.sin(a), up = x * Math.sin(a) + y * Math.cos(a), flat = Math.asin(clamp(side, -1, 1)), upright = clamp(Math.atan2(side, up), -1.9, 1.9), w = smooth((held - 0.3) / 0.35); // held up, this is the turn of the wheel itself, however far back you lean it; laid flat, it is how far one edge drops
+  let turn = 0;
   if (yaw !== null) { // gravity cannot feel a wheel-like turn of an iPad lying flat, so there the heading of its edge is used, measured from where it usually points
-    if (tilt.yaw0 === undefined || dt > 1500 || tilt.yawA !== screenAngle()) { tilt.yaw0 = yaw; tilt.yawA = screenAngle(); } const d = Math.atan2(Math.sin(yaw - tilt.yaw0), Math.cos(yaw - tilt.yaw0)); tilt.yaw = yaw; if (!cal.step) tilt.yaw0 += d * Math.min(1, Math.min(dt, 100) / (Math.abs(d) > 0.9 ? 1500 : 14000)); turn = clamp(d, -1.1, 1.1);
+    if (tilt.yaw0 === undefined || dt > 1500 || tilt.yawA !== screenAngle()) { tilt.yaw0 = yaw; tilt.yawA = screenAngle(); } const d = Math.atan2(Math.sin(yaw - tilt.yaw0), Math.cos(yaw - tilt.yaw0)); tilt.yaw = yaw; if (!cal.step) tilt.yaw0 += d * Math.min(1, Math.min(dt, 100) / ((tilt.spun = Math.abs(d) > (tilt.spun ? 0.04 : 0.9)) ? 500 : 14000)); turn = clamp(d, -1.1, 1.1);
   }
   const v = -lerp(flat + turn, upright, w) * 57.3; tilt.raw = dt > 300 ? v : tilt.raw + (v - tilt.raw) * (1 - Math.exp(-dt / 22)); tilt.seen = now; tilt.log.push([now, tilt.raw]); while (tilt.log[0][0] < now - 1600) tilt.log.shift(); if (tilt.state !== 'on') { tilt.state = 'on'; tiltNote(); if (inRace()) { document.body.classList.add('tilting'); toast('Tilt is on'); } } };
 function onTilt(e) { if (e.beta === null || e.gamma === null || e.beta === undefined) return; tilt.ori = performance.now(); const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180; let yaw = null;
@@ -270,19 +278,19 @@ const inClaude = !!window.claude?.use; // the same code runs inside Claude and a
 for (const e of document.querySelectorAll('.ver')) e.textContent = `Version ${VERSION}, ${DATE}`;
 function tiltNote() {
   const el = $('tilt-note'); if (!el) return; const on = save.settings.touch === 'tilt'; $('tilt-box').hidden = !on;
-  el.textContent = { on: save.settings.cal ? `Tilt is calibrated to you. Turn the ${DEV} like a steering wheel.` : `Turn the ${DEV} like a steering wheel. Level is straight ahead. Calibrate it if you hold the ${DEV} at an angle, or want lighter or heavier steering.`, checking: 'Checking for a motion sensor.', off: inClaude ? 'Tap Turn on tilt and allow motion. The page may reload once.' : 'Tap Turn on tilt and allow motion.', ready: 'Nearly there. Tap Start tilt.', asking: 'Waiting for your answer to the motion question.', denied: inClaude ? 'Motion is blocked for this game. Allow it from the Permissions menu on this page, or in Safari website settings, then reload.' : 'Motion is blocked for this game. Close it completely, open it again and choose Allow.', unavailable: inClaude ? 'Tilt cannot work here. The Claude app does not share the motion sensor with games. Copy the link and paste it into Safari to play with tilt.' : 'No motion sensor is reaching the game on this device. Tilt needs a phone or tablet.' }[tilt.state];
-  $('tilt-go').hidden = !['off', 'ready'].includes(tilt.state); $('tilt-go').textContent = tilt.state === 'ready' ? 'Start tilt' : 'Turn on tilt'; $('tilt-copy').hidden = tilt.state !== 'unavailable' || !inClaude; $('tilt-bar').hidden = $('tilt-flip').hidden = $('tilt-cal').hidden = tilt.state !== 'on'; $('tilt-reset').hidden = tilt.state !== 'on' || !save.settings.cal; $('p-cal').hidden = !tiltLive();
+  el.textContent = { on: save.settings.cals?.[calKey()] ? `Tilt is calibrated to you. Turn the ${DEV} like a steering wheel.` : `Turn the ${DEV} like a steering wheel. Level is straight ahead. Calibrate it if you hold the ${DEV} at an angle, or want lighter or heavier steering.`, checking: 'Checking for a motion sensor.', off: inClaude ? 'Tap Turn on tilt and allow motion. The page may reload once.' : 'Tap Turn on tilt and allow motion.', ready: 'Nearly there. Tap Start tilt.', asking: 'Waiting for your answer to the motion question.', denied: inClaude ? 'Motion is blocked for this game. Allow it from the Permissions menu on this page, or in Safari website settings, then reload.' : 'Motion is blocked for this game. Close it completely, open it again and choose Allow.', unavailable: inClaude ? 'Tilt cannot work here. The Claude app does not share the motion sensor with games. Copy the link and paste it into Safari to play with tilt.' : 'No motion sensor is reaching the game on this device. Tilt needs a phone or tablet.' }[tilt.state];
+  $('tilt-go').hidden = !['off', 'ready'].includes(tilt.state); $('tilt-go').textContent = tilt.state === 'ready' ? 'Start tilt' : 'Turn on tilt'; $('tilt-copy').hidden = tilt.state !== 'unavailable' || !inClaude; $('tilt-bar').hidden = $('tilt-flip').hidden = $('tilt-cal').hidden = tilt.state !== 'on'; $('tilt-reset').hidden = tilt.state !== 'on' || !save.settings.cals?.[calKey()]; $('p-cal').hidden = !tiltLive();
 }
 const tiltLive = () => save.settings.touch === 'tilt' && tilt.state === 'on' && performance.now() - tilt.seen < 1500;
 const tiltSteer = () => { const c = tiltCal(), d = (tilt.raw - c.z) * (save.settings.flip ? -1 : 1), full = (d < 0 ? c.l : c.r) / save.settings.sens; return clamp(Math.sign(d) * Math.max(0, Math.abs(d) - 1) / Math.max(4, full - 1), -1, 1); };
 // Calibration: three poses, taken by themselves once you settle. Next takes the pose you are in, and standard steering is always one tap away, so it can never trap you.
-const cal = { step: 0, t: 0, res: [], a: 0 }, CAL_MIN = 6;
-const CAL = [['Hold it straight', `Hold the ${DEV} the way you like to drive, pointing straight ahead.`], ['Turn left', 'Turn it left as far as feels comfortable, and hold.'], ['Turn right', 'Now turn it right as far as feels comfortable, and hold.']];
-function calStart() { const a = osAngle(); Object.assign(cal, { step: 1, res: [], a }); calPose(); $('cal').classList.add('on'); calShow(); }
+const cal = { step: 0, t: 0, res: [] }, CAL_MIN = 5;
+const CAL = [['Hold it straight', `Hold the ${DEV} the way you like to drive, upright or on its side.`], ['Turn left', 'Turn it a little to the left, as for a bend, and hold. You should still see the screen easily.'], ['Turn right', 'Now a little to the right, and hold.']];
+function calStart() { Object.assign(cal, { step: 1, res: [] }); tilt.yaw0 = tilt.yaw; calPose(); $('cal').classList.add('on'); calShow(); }
 function calPose() { Object.assign(cal, { t: 0, age: 0, peak: 0, held: [], wait: 0.6 }); }
 function calEnd() { cal.step = 0; $('cal').classList.remove('on'); tiltNote(); }
 function calShow() { const [a, b] = CAL[cal.step - 1]; $('cal-n').textContent = `Step ${cal.step} of 3`; $('cal-t').textContent = a; $('cal-p').textContent = b; $('cal-next').hidden = false; }
-const calTurn = () => { const d = tilt.raw - (cal.res[0] ?? 0), side = cal.res[1] === undefined ? 0 : Math.sign(cal.res[1] - cal.res[0]); return cal.step === 2 ? Math.abs(d) : cal.step === 3 ? -d * side : 0; }; // degrees turned the way this step asks for
+const calTurn = () => cal.step === 2 ? cal.res[0] - tilt.raw : cal.step === 3 ? tilt.raw - cal.res[0] : 0; // degrees turned the way this step asks for
 function calTick(dt) {
   if (!cal.step) return; if (cal.step === 4) { if ((cal.wait -= dt) <= 0) calEnd(); return; }
   if (performance.now() - tilt.seen > 1500) { $('cal-p').textContent = 'Waiting for the motion sensor.'; return; }
@@ -291,18 +299,19 @@ function calTick(dt) {
   else { cal.peak = Math.max(cal.peak - dt * 2, turn); ok = turn >= CAL_MIN && turn > cal.peak * 0.8 - 1.5; } // turned, and staying about there
   cal.t = ok && cal.wait <= 0 ? cal.t + dt : Math.max(0, cal.t - dt * 1.5); if (ok) cal.held.push(tilt.raw); else if (!cal.t) cal.held = [];
   $('cal-w').style.transform = `rotate(${tilt.raw}deg)`; $('cal-r').style.strokeDashoffset = 1 - Math.min(1, cal.t / 0.8);
-  $('cal-p').textContent = osAngle() !== cal.a ? 'Good, keep going. If the picture keeps turning round, switch on rotation lock.' : cal.step > 1 && ok ? 'Good. Hold it there.' : cal.step > 1 && cal.age > 5 && turn < CAL_MIN ? `Not feeling a turn yet. Lift the ${DEV} so the screen faces you, then dip its ${cal.step === 2 ? 'left' : 'right'} edge.` : CAL[cal.step - 1][1];
+  const way = cal.step === 2 ? 'left' : 'right', deg = Math.round(Math.abs(tilt.raw - (cal.res[0] ?? 0))); $('cal-n').textContent = `Step ${cal.step} of 3${cal.step > 1 ? `, ${deg}\u00b0` : ''}`;
+  $('cal-p').textContent = cal.step > 1 && ok ? 'Good. Hold it there.' : cal.step > 1 && turn < -CAL_MIN ? `That is ${way === 'left' ? 'right' : 'left'}. Turn it the other way.` : cal.step > 1 && cal.age > 6 && turn < CAL_MIN ? `Turn it a little further ${way}, or tap Next to use the standard amount.` : CAL[cal.step - 1][1];
   if (cal.t >= 0.8) calTake();
 }
 function calTake(tapped) { // keep this pose. A tap nudges the iPad, so the moment before it counts
   if (!cal.step || cal.step > 3) return; const h = cal.held.slice(-30), v = tapped ? tiltMean(900, 200) : h.length ? h.reduce((a, b) => a + b, 0) / h.length : tiltMean(500);
-  if (cal.step === 1) { cal.res.push(clamp(v, -45, 45)); tilt.yaw0 = tilt.yaw ?? tilt.yaw0; }
-  else { const d = v - cal.res[0], side = cal.res[1] === undefined ? 0 : Math.sign(cal.res[1] - cal.res[0]), t = cal.step === 2 ? Math.abs(d) : -d * side; if (t >= CAL_MIN) cal.res.push(v); else if (tapped) cal.res.push(cal.res[0] + (cal.step === 2 ? -22 : -side * 22)); else return; } // nothing felt: use the standard amount
+  if (cal.step === 1) { cal.res.push(clamp(v, -30, 30)); tilt.yaw0 = tilt.yaw ?? tilt.yaw0; }
+  else { const k = cal.step === 2 ? -1 : 1, t = (v - cal.res[0]) * k; if (t < CAL_MIN && !tapped) return; cal.res.push(cal.res[0] + k * (t < CAL_MIN ? 22 : t)); } // nothing felt: use the standard amount
   audio.sfx('pickup'); navigator.vibrate?.(30); if (cal.step < 3) { cal.step++; calPose(); calShow(); return; }
-  const [c, a, b] = cal.res, use = v => clamp(Math.abs(v - c) * 0.92, CAL_MIN, 55); save.settings.flip = a > c; /* a sensor that reads the other way round is put right here */ save.settings.cal = { a: cal.a, z: c, l: use(a), r: use(b) }; persist(); cal.step = 4; cal.wait = 1.1; $('cal-next').hidden = true; $('cal-n').textContent = 'Done'; $('cal-t').textContent = 'Calibrated'; $('cal-p').textContent = 'Straight ahead, full left and full right are set.'; syncMenu();
+  const [c, a, b] = cal.res, use = v => clamp(Math.abs(v - c) * 0.92, CAL_MIN, 45); save.settings.flip = false; (save.settings.cals ||= {})[calKey()] = { z: c, l: use(a), r: use(b) }; persist(); cal.step = 4; cal.wait = 1.1; $('cal-next').hidden = true; $('cal-n').textContent = 'Done'; $('cal-t').textContent = 'Calibrated'; $('cal-p').textContent = `Straight ahead, full left and full right are set for ${calKey() === 'land' ? 'landscape' : 'portrait'}.`; syncMenu();
 }
 function tiltCentre() { // how it was held just before the tap, because tapping nudges it
-  const c = tiltCal(); save.settings.cal = { a: screenAngle(), z: clamp(tiltMean(800, 250), -40, 40), l: c.l, r: c.r }; persist(); tiltNote(); toast('Straight ahead is set');
+  const c = tiltCal(); (save.settings.cals ||= {})[calKey()] = { z: clamp(tiltMean(800, 250), -40, 40), l: c.l, r: c.r }; persist(); tiltNote(); toast('Straight ahead is set');
 }
 // Browsers on touch screens only send a click for a single, still finger, and can cancel it. This answers every deliberate tap:
 // any finger, even while another is steering, as long as it is lifted on or next to the button it landed on.
@@ -756,7 +765,7 @@ function applyQuality(auto) {
   const sz = L.shadow || 1024; if (sh.mapSize.x !== sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.dens = L.parts; dynShadows(); if (!auto) track?.setDetail(L); /* the governor never removes scenery mid-race */ const sp = LEVELS[save.settings.q - 1].spot > 0; if (lamp.visible !== sp) lamp.visible = sp; resize();
 }
 $('tilt-go').onclick = tiltOn; $('tilt-copy').onclick = async () => { const u = 'https://claude.ai/artifact/3f1Uj3Y3C34xkQ9Ar3sSNB'; try { await navigator.clipboard.writeText(u); $('tilt-copy').textContent = 'Link copied'; } catch { $('tilt-copy').textContent = u; } };
-$('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('cal-next').onclick = () => calTake(true); $('cal-std').onclick = () => { save.settings.cal = null; save.settings.flip = false; persist(); calEnd(); toast('Standard steering'); }; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cal = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
+$('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('cal-next').onclick = () => calTake(true); $('cal-std').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); calEnd(); toast('Standard steering'); }; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
 $('bPause').onclick = () => togglePause();
 $('bCam').onclick = cycleCam;
 $('bMute').onclick = toggleMute;
@@ -991,7 +1000,7 @@ function governor(raw) {
   gov.avg += (raw - gov.avg) * 0.09; gov.t += raw / 1000; gov.fps += (1000 / raw - gov.fps) * 0.05; gov.ceilT += raw / 1000;
   if (save.settings.fps && gov.t % 0.5 < 0.02) $('fps').textContent = `${Math.round(gov.fps)} fps · ${LEVELS.indexOf(level()) + 1}/5 · ${post.w}×${post.h}`;
   $('fps').style.display = save.settings.fps ? 'block' : 'none';
-  if (G.sheet === 'settings') $('tilt-dot').style.left = 50 + tiltSteer() * 46 + '%'; calTick(Math.min(0.1, raw / 1000)); if (tiltLive() && G.state === 'race') $('t-dot').style.transform = `translateX(${(tiltSteer() * 50).toFixed(1)}%)`;
+  if (G.sheet === 'settings') { $('tilt-dot').style.left = 50 + tiltSteer() * 46 + '%'; if (tilt.state === 'on' && Math.floor(gov.t * 5) !== tilt.dbg) { tilt.dbg = Math.floor(gov.t * 5); $('tilt-dbg').textContent = `Sensor: turned ${Math.round(tilt.raw)}\u00b0, leaning ${Math.round(tilt.lean)}\u00b0, holding ${screenAngle()}\u00b0, browser says ${osAngle()}\u00b0.`; } } calTick(Math.min(0.1, raw / 1000)); if (tiltLive() && G.state === 'race') $('t-dot').style.transform = `translateX(${(tiltSteer() * 50).toFixed(1)}%)`;
   if (!save.settings.hold60 || document.hidden || gov.t < (gov.avg > 24 ? 0.5 : 1.3)) return;
   if (gov.avg > 18.6) {
     gov.ceil = gov.scale - 0.05; gov.ceilT = 0;
