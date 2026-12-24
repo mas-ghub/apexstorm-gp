@@ -68,7 +68,7 @@ fx.onShock = (x, z, s, y) => post.shock(x, z, s, y);
 const lamp = new THREE.SpotLight(0xfff0cf, 0, 75, 0.42, 0.85, 1.1); lamp.visible = false; scene.add(lamp, lamp.target);
 let track = null;
 
-audio.muted = save.settings.muted; voice.on = save.settings.voice; audio.musicOn = save.settings.music;
+audio.muted = save.settings.muted; { const S = save.settings; if (S.comm === undefined) S.comm = S.talk = S.voice !== false; voice.comm = S.comm; voice.radio = S.talk; voice.rude = !!S.rude; } audio.musicOn = save.settings.music;
 const DRIVER = Object.fromEntries(TEAMS.slice(1).map(t => [t.driver.toLowerCase(), t]));
 const helmet = (a, b) => `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 27C6 13 15 5 26 5s18 9 18 20c0 9-3 16-8 18H17C10 41 6 35 6 27z" fill="${a}"/><path d="M12 9c9-6 21-5 27 3l-5 3c-6-5-13-5-19-2z" fill="${b}"/><path d="M22 20h21c1 5 1 9-1 12H25c-4 0-7-3-7-6s1-6 4-6z" fill="#0b1222"/><path d="M25 22h15l-9 4h-9c0-2 1-4 3-4z" fill="#8fd8ff" opacity=".7"/></svg>`;
 const ICON = { mic: '<svg viewBox="0 0 24 24"><path d="M12 3a3.5 3.5 0 0 0-3.500 3.500v5a3.500 3.500 0 0 0 7 0v-5A3.500 3.500 0 0 0 12 3zM5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3.500M8.500 21.500h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>', head: '<svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14v3a2 2 0 0 0 2 2h1v-7H6a2 2 0 0 0-2 2zM20 14v3a2 2 0 0 1-2 2h-1v-7h1a2 2 0 0 1 2 2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>', flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h13l-3 4 3 4H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>' };
@@ -203,6 +203,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+for (const e of ['pointerdown', 'touchend', 'keydown']) addEventListener(e, () => { const c = audio.ctx; if (c && c.state !== 'running' && !document.hidden) c.resume().catch(() => {}); }, { passive: true, capture: true }); // calls, alarms and Siri take the sound away: the next touch brings it back
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (G.state === 'race' || G.state === 'grid') togglePause(true); audio.ctx?.suspend(); } else audio.ctx?.resume(); });
 addEventListener('pointerdown', () => { audio.unlock(); demo.idle = 0; });
 addEventListener('pointermove', e => { demo.idle = 0; if (demo.on && e.pointerType === 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 12) wake(); });
@@ -423,8 +424,8 @@ function wreck(c) {
   if (!audible()) return;
   if (c.human) {
     navigator.vibrate?.(200); G.slow = 0.75;
-    if (hit && !hit.human) voice.talk([['lead', 'youcrash'], ['eng', 'theirs'], [key(hit), hit.anger > 1.4 ? 'retort' : 'sorry']], 2, 0);
-    else voice.talk([['lead', 'youcrash'], chance(0.5) ? ['colour', 'b_crash'] : ['eng', 'crash']], 2, 0);
+    { const o = cars.filter(q => !q.human && q.dead <= 0).sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z))[0]; if (voice.rude && !hit && o && chance(0.55)) voice.talk([chance(0.5) ? ['lead', 'youcrash'] : null, [key(o), 'mock'], chance(0.6) ? ['eng', 'crash'] : ['colour', 'b_crash']], 2, 0); else if (hit && !hit.human) voice.talk([['lead', 'youcrash'], ['eng', 'theirs'], [key(hit), hit.anger > 1.4 ? 'retort' : 'sorry']], 2, 0);
+    else voice.talk([['lead', 'youcrash'], chance(0.5) ? ['colour', 'b_crash'] : ['eng', 'crash']], 2, 0); }
   } else if (hit?.human) { // you did that. Expect a phone call.
     c.anger += 1.5; c.revenge = 16; G.rowing = G.t + 9; offence(2);
     voice.talk([['lead', 'wreck_' + k], [k, 'wreck'], ['eng', 'guilty']], 2, 0);
@@ -466,7 +467,7 @@ function argument(a, b, rel, blame) {
   const r = me === a ? b : a, k = key(r); if (!k) return; // two-player contact stays between friends
   if (blame === me) {
     r.anger += 0.35 + rel / 28; if (rel > 9) offence(1);
-    if (r.anger < 1.3) voice.talk([[k, 'hit'], chance(0.3) ? ['colour', 'b_contact'] : null], 1, 12);
+    if (r.anger < 1.3) voice.talk([[k, 'hit'], chance(0.3) ? ['colour', 'b_contact'] : null], 1, voice.rude ? 6 : 10);
     else { r.revenge = 14; G.rowing = G.t + 8; voice.talk([[k, 'angry'], chance(0.6) ? ['eng', 'guilty'] : ['colour', 'b_row'], chance(0.4) ? ['eng', 'watch'] : null], 1, 10); }
   } else if (blame === r) {
     if (r.revenge > 0) { voice.talk([[k, 'revenge'], ['eng', 'theirs']], 1, 12); r.revenge = Math.min(r.revenge, 3); r.anger *= 0.6; }
@@ -484,7 +485,7 @@ function onWallHit(c, vn, x, z) {
   fx.sparks(x, z, Math.min(30, vn * 1.6 | 0), c.vx, c.vz);
   if (audible() && near(x, z) > 0.2 && G.t - lastCrashSfx > 0.1) { audio.sfx('crash', clamp(vn / 35, 0.15, 1) * near(x, z)); lastCrashSfx = G.t; }
   damage(c, Math.max(0, vn - 9) * 0.85);
-  if (c.human && vn > 16) { fx.shake = Math.max(fx.shake, vn / 45); navigator.vibrate?.(60); voice.talk([['lead', 'wall'], chance(0.4) ? ['colour', 'b_wall'] : null], 0, 14); }
+  if (c.human && vn > 16) { fx.shake = Math.max(fx.shake, vn / 45); navigator.vibrate?.(60); voice.talk(chance(0.45) && voice.has('eng', 'wall') && voice.radio ? [['eng', 'wall'], chance(0.5) ? ['colour', 'b_wall'] : null] : [['lead', 'wall'], chance(0.4) ? ['colour', 'b_wall'] : null], 1, 9); }
 }
 
 // ---------------------------------------------------------------- simulation
@@ -717,7 +718,7 @@ function syncMenu() {
   if (on('tracks')) drawTracks();
   if (on('cups')) $('cups').innerHTML = Object.entries(CUPS).map(([id, c]) => { const run = save.runs[id], t = save.trophies[id]; return `<button data-cup="${id}"><b>${c.name}</b><span>${run ? `Resume at round ${run.round + 1} of ${c.rounds.length}` : c.blurb}${t ? `. Best: ${ordinal(t)}` : ''}</span><div class="maps">${c.rounds.map((r, i) => `<i style="color:${THEMES[r.theme].ui};--gap:#fff;opacity:${run && i < run.round ? 0.3 : 1}">${outline(r.seed, 20)}</i>`).join('')}</div></button>`; }).join(''); $('cups').querySelectorAll('button').forEach(b => b.onclick = () => startRace(cupCfg(b.dataset.cup)));
   chips('q-mode', [['', 'Race'], ['elim', 'Elimination'], ['time', 'Time trial']], () => qr.mode, v => qr.mode = v); chips('q-haz', [[false, 'Clean track'], [true, 'Oil and tornadoes']], () => qr.hazards, v => qr.hazards = v); chips('q-theme', [...THEME_KEYS, 'monaco'].map(k => [k, THEMES[k].name]), () => qr.theme, v => qr.theme = v); chips('q-wx', Object.entries(WEATHER).map(([k, w]) => [k, w.label]), () => qr.wx, v => qr.wx = v); chips('q-laps', [[2, '2 laps'], [3, '3 laps'], [5, '5 laps']], () => qr.laps, v => qr.laps = v); chips('q-skill', [[0.55, 'Easy'], [0.75, 'Medium'], [0.95, 'Hard']], () => qr.skill, v => qr.skill = v); chips('q-players', isTouch ? [[1, '1 player']] : [[1, '1 player'], [2, '2 players']], () => qr.humans, v => qr.humans = v); drawQ();
-  chips('s-pace', [[0.74, 'Relaxed'], [0.87, 'Fast'], [1, 'Flat out']], () => S.pace, v => { S.pace = v; persist(); if (G.state === 'home') drawHome(); }); chips('s-assist', [[0, 'None'], [1, 'Steady'], [2, 'Steers and brakes for me']], () => S.assist, v => { S.assist = v; persist(); }); chips('s-gas', [[true, 'Automatic'], [false, 'Manual']], () => S.autoGas, v => { S.autoGas = v; persist(); }); chips('s-cam', CAMS, () => S.cam, v => { S.cam = v; persist(); }); chips('s-voice', [[true, 'On'], [false, 'Off']], () => S.voice, v => { S.voice = voice.on = v; persist(); if (!v) voice.clear(); }); chips('s-music', [[true, 'On'], [false, 'Off']], () => S.music, v => { S.music = audio.musicOn = v; persist(); });
+  chips('s-pace', [[0.74, 'Relaxed'], [0.87, 'Fast'], [1, 'Flat out']], () => S.pace, v => { S.pace = v; persist(); if (G.state === 'home') drawHome(); }); chips('s-assist', [[0, 'None'], [1, 'Steady'], [2, 'Steers and brakes for me']], () => S.assist, v => { S.assist = v; persist(); }); chips('s-gas', [[true, 'Automatic'], [false, 'Manual']], () => S.autoGas, v => { S.autoGas = v; persist(); }); chips('s-cam', CAMS, () => S.cam, v => { S.cam = v; persist(); }); chips('s-comm', [[true, 'On'], [false, 'Off']], () => S.comm, v => { S.comm = voice.comm = v; persist(); if (!v) voice.clear(); }); chips('s-talk', [[true, 'On'], [false, 'Off']], () => S.talk, v => { S.talk = voice.radio = v; persist(); if (!v) voice.clear(); }); chips('s-rude', [[false, 'Off'], [true, 'On, and rude']], () => !!S.rude, async v => { S.rude = voice.rude = v; persist(); if (!v) { voice.clear(); return; } $('s-rudep').textContent = 'Fetching the filthy bits'; const ok = await voice.loadRude(); $('s-rudep').textContent = ok ? 'Ready. Very strong language, and most of it is aimed at you.' : 'Could not download it. Check the connection and try again.'; if (ok && S.talk) { audio.unlock(); voice.clear(); voice.say(pick(['marlowe', 'varga', 'moreau', 'okafor', 'kestrel', 'lindqvist']), 'angry', 2, 0); } }); chips('s-music', [[true, 'On'], [false, 'Off']], () => S.music, v => { S.music = audio.musicOn = v; persist(); });
   chips('s-60', [[true, 'Hold 60 fps'], [false, 'Always full quality']], () => S.hold60, v => { S.hold60 = v; gov.scale = gov.ceil = 1; gov.drop = 0; persist(); applyQuality(); }); chips('s-fps', [[true, 'Show'], [false, 'Hide']], () => S.fps, v => { S.fps = v; persist(); }); chips('s-touch', [['stick', 'Thumb'], ['slide', 'Slide only'], ['arrows', 'Two buttons'], ['tilt', 'Tilt']], () => S.touch, v => { S.touch = v; persist(); tiltNote(); }); chips('tilt-flip', [[false, 'Normal'], [true, 'Reversed']], () => !!S.flip, v => { S.flip = v; persist(); }); tiltNote(); chips('s-hand', [[false, 'Steer with left'], [true, 'Steer with right']], () => S.lefty, v => { S.lefty = v; persist(); }); $('s-sens').value = S.sens; syncQ(); syncLook();
   $('car-lv').textContent = `Level ${lvl()}. ${110 * lvl() ** 2 - save.xp} XP to the next level. ${allStars()} star${allStars() === 1 ? '' : 's'} won.`; const hx = n => '#' + n.toString(16).padStart(6, '0'); $('liveries').innerHTML = LIVERIES.map((l, i) => `<button class="liv" aria-pressed="${save.livery === i}" ${livOpen(l) ? '' : 'disabled'}>${helmet(hx(l.a), hx(l.b))}<b>${l.name}</b><span>${!livOpen(l) ? l.st ? l.st + ' stars' : 'Level ' + l.lv : save.livery === i ? 'In use' : 'Unlocked'}</span></button>`).join(''); $('liveries').querySelectorAll('button').forEach((b, i) => b.onclick = () => { save.livery = i; all[0].setLivery(LIVERIES[i]); persist(); audio.sfx('pickup'); syncMenu(); });
 }
@@ -798,6 +799,21 @@ function buildMinimap() {
 
 let hudT = 0, hillW = 0; const hudHill = () => hillW ||= $('hill').clientWidth || 110; addEventListener('resize', () => hillW = 0);
 const hudWas = {}, els = {}, el = id => els[id] ||= $(id), txt = (id, v) => { if (hudWas[id] !== v) { hudWas[id] = v; el(id).textContent = v; } }, bar = (id, v) => { v = Math.round(v * 100) / 100; if (hudWas[id] !== v) { hudWas[id] = v; el(id).style.transform = `scaleX(${v})`; } };
+// what people say when nothing dramatic is going on, and what they shout at you when you are in the way
+const TALKS = [1, 2, 3, 4, 5, 6, 7, 8], RUDE = [9, 10, 11]; let said = [];
+function chatter(me, order, pos, ahead, back) {
+  const v = voice, T = G.raceT, C = G.ch ||= { slow: 0, off: 0, idle: 0, back: 0, next: 2.5, p: me.progress }; if (T < 0.3) { G.ch = null; return; }
+  const dt = 0.1, sp = me.speed / G.pace, alive = me.dead <= 0; C.slow = alive && T > 6 && sp < 28 && sp > 2 ? C.slow + dt : 0; C.off = alive && me.offTrack && sp > 4 ? C.off + dt : 0; C.idle = alive && sp <= 2 ? C.idle + dt : 0; C.back = alive && me.progress < C.p - 0.02 && sp > 4 ? C.back + dt : 0; C.p = me.progress;
+  if (C.idle > 3.5 && v.say('eng', 'idle', 1, 7)) return; if (C.back > 1.5 && v.say('eng', 'backwards', 1, 8)) return; if (C.off > 1.1 && v.say('eng', 'off', 1, 12)) return; if (C.slow > 2.5 && v.say('eng', 'slow', 1, 14)) return;
+  if (back && alive && T > 5 && back.speed > me.speed + 3 && Math.hypot(back.x - me.x, back.z - me.z) < 13 && G.t - (C.blk || -9) > 12) { const k = key(back), c = v.has(k, 'block') ? 'block' : 'row'; if (k && v.say(k, c, 1, 18)) { C.blk = G.t; G.rowing = G.t + 3; return; } }
+  if (v.cur || v.now() < Math.max(v.freeAt, C.hold || 0) + C.next) return; C.next = 1.2 + Math.random() * 2.8; C.hold = v.now();
+  const n = order.length, total = track.L.n * (G.cfg.mode ? 1e9 : G.cfg.laps), o = [], add = (w, ...l) => { if (l.every(q => v.has(q[0], q[1]) && v.allowed(q[0])) && !said.includes(l[0].join())) o.push([w, l]); };
+  if (T < 16) add(6, ['lead', 'early']); if (me.progress / total > 0.45 && me.progress / total < 0.6) add(5, ['lead', 'half']);
+  add(4, ['lead', pos === 1 ? 'pbp_lead' : pos === n && n > 2 ? 'pbp_last' : 'pbp_mid']); if (order.some((c, i) => i && c !== me && order[i - 1] !== me && c.dead <= 0 && Math.abs(order[i - 1].progress - c.progress) < 3)) add(3, ['lead', 'battle']); if (pos === n && n > 2) add(3, ['eng', 'last']);
+  for (const k of v.rude ? [...TALKS, ...RUDE, ...RUDE] : TALKS) if (T > 12 && !(ahead && Math.abs(ahead.progress - me.progress) < 2)) add(0.55, ['lead', `c${k}a`], ['colour', `c${k}b`]);
+  add(1.6, ['colour', 'enc']); add(1.6, ['eng', 'mood']); for (const c of order) if (key(c) && c.dead <= 0) add(0.45, [key(c), 'chat']); if (!o.length) { said = []; return; }
+  let r = Math.random() * o.reduce((a, q) => a + q[0], 0); const q = o.find(q => (r -= q[0]) <= 0) || o[0]; if (v.talk(q[1], 0, 0)) { said.push(q[1][0].join()); if (said.length > 9) said.shift(); }
+}
 function updateHud(dt) {
   const me = G.humans[0]; if (!me) return;
   bar('rpm', me.rpm); bar('ers', me.energy); bar('dmg', Math.max(0, 1 - me.damage / 100)); txt('speed', Math.round(me.speed * 5 / G.pace)); txt('gear', me.speed < 0.5 ? 'N' : me.gear);
@@ -813,10 +829,10 @@ function updateHud(dt) {
       if (pos < G.lastPos) {
         const beaten = order[pos], bk = key(beaten); addStyle('Overtake', 60 * (G.lastPos - pos));
         if (pos === 1) { flash('P1', 'You lead'); voice.talk([['lead', 'takelead'], chance(0.4) ? ['eng', 'p1'] : null], 1, 12); }
-        else voice.talk([chance(0.45) && bk ? ['lead', 'pass_' + bk] : ['lead', 'overtake'], bk && beaten.cleanT > 6 && chance(0.3) ? [bk, 'respect'] : chance(0.3) ? ['colour', 'b_overtake'] : null], 0, 7);
+        else voice.talk([chance(0.45) && bk ? ['lead', 'pass_' + bk] : ['lead', 'overtake'], bk && voice.has(bk, 'passed') && chance(0.6) ? [bk, 'passed'] : bk && beaten.cleanT > 6 && chance(0.3) ? [bk, 'respect'] : chance(0.3) ? ['colour', 'b_overtake'] : null], 0, 7);
       } else {
         const by = order[pos - 2], bk = key(by);
-        voice.talk([bk && chance(0.6) ? ['lead', 'passed_' + bk] : ['lead', 'lostplace'], bk && chance(0.4) ? [bk, 'taunt'] : chance(0.4) ? ['colour', 'b_lost'] : null], 0, 10);
+        voice.talk([bk && chance(0.6) ? ['lead', 'passed_' + bk] : ['lead', 'lostplace'], bk && chance(0.45) ? [bk, 'taunt'] : chance(0.5) && voice.has('eng', 'lostplace') ? ['eng', 'lostplace'] : chance(0.4) ? ['colour', 'b_lost'] : null], 0, 8);
       }
     }
     G.lastPos = pos;
@@ -827,7 +843,7 @@ function updateHud(dt) {
     const ahead = order[pos - 2], back = order[pos];
     if (ahead && Math.abs(ahead.progress - me.progress) < 4 && back && Math.abs(back.progress - me.progress) < 4) voice.talk([['lead', 'close'], chance(0.5) ? ['colour', 'b_close'] : null], 0, 40);
     else if (back && me.progress - back.progress < 4 && G.raceT > 15) voice.say('eng', 'behind', 0, 45);
-    if (G.raceT > 20 && chance(0.004)) voice.say('colour', 'enc', 0, 30);
+    chatter(me, order, pos, ahead, back);
     if (G.worst - pos >= 4) { G.worst = pos; voice.say('lead', 'comeback', 1, 60); }
     G.worst = Math.max(G.worst || 0, pos);
   }

@@ -51,7 +51,7 @@ If you add a file, add its path to `FILES` in `sw.js` so it is there offline.
 | `js/app.js`, `sw.js`, `manifest.webmanifest`, `icons/` | Installing, offline play, updates |
 | `tools/` | Sources for `js/three.js`, the icons and the voices |
 
-To rebuild `js/three.js`, run `npm install && npm run three` in `tools/`. The scripts in `tools/voices/` record how the lines were written and made with the Kokoro speech model. They hold paths from the machine they ran on, so adjust those before running them.
+To rebuild `js/three.js`, run `npm install && npm run three` in `tools/`. The scripts in `tools/voices/` record how the lines were written and made. The voices are invented: Kokoro (Apache 2.0) gives each character a sound and a mood, and [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai (CC BY 4.0) acts the lines. `voices/x.*` holds the strong language, which is only downloaded when that setting is on. They hold paths from the machine they ran on, so adjust those before running them.
 
 ## Credits
 
