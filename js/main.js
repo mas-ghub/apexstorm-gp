@@ -62,7 +62,7 @@ const voice = new Voice(audio);
 const sky = new SkyShow(scene);
 const all = TEAMS.map((_, i) => new Car(i, scene));
 let cars = all; // cars taking part in this session
-const cockpit = new Cockpit(), director = new Director();
+const cockpit = new Cockpit(), director = new Director(), T0 = new THREE.Vector3();
 fx.onShock = (x, z, s) => post.shock(x, z, s);
 const lamp = new THREE.SpotLight(0xfff0cf, 0, 75, 0.42, 0.85, 1.1); lamp.visible = false; scene.add(lamp, lamp.target);
 let track = null;
@@ -404,7 +404,7 @@ function near(x, z) { return clamp(1 - Math.hypot(x - camState.x, z - camState.z
 let lastCrashSfx = 0;
 function damage(c, amt) {
   if (!G.go || c.dead > 0 || c.ghost > 0 || c.finished) return;
-  const mul = G.state === 'home' ? 2 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
+  const mul = G.state === 'home' ? 1.3 : c.human ? (1 - c.stats.armour * 0.18) * (save.settings.assist === 2 ? 0.6 : 1) : 1.15;
   c.damage += amt * mul;
   if (c.damage > 55 && c.frontWing.visible) {
     c.frontWing.visible = false;
@@ -889,17 +889,25 @@ function updateEffects(dt) {
 const LOW = new Set(['chase', 'onboard', 'immersive', 'tv', 'heli']), V3 = (x, y, z) => new THREE.Vector3(x, y, z), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const cam = { pos: V3(0, 100, 100), tgt: V3(0, 0, 0), fov: 32, h: 0, snap: true, tv: null, y: 0, shot: 0 };
 const snapCamera = () => { cam.snap = true; };
+const vfov = (v, across) => Math.min(112, Math.max(v, 2 * Math.atan(Math.tan(across * Math.PI / 360) / (W / H)) * 57.2958)); // an upright phone still sees this many degrees from side to side
+const dashI = {}; let dashT = 0, dashC = null;
+function dash(c) { // what the display on the steering wheel shows
+  const now = performance.now(), D = dashI; D.kmh = c.speed * 5 / G.pace; D.time = fmt(G.go && inRace() ? Math.max(0, G.raceT - c.lapStart) : 0); if (now - dashT < 120 && dashC === c) return D; dashT = now; dashC = c;
+  const l = G.go && inRace() ? ranking() : (cars.length ? cars : all).slice().sort((a, b) => b.progress - a.progress), p = l.indexOf(c), laps = G.cfg?.laps, solo = l.length < 2, o = p > 0 ? l[p - 1] : l[1]; D.pos = p + 1; D.n = l.length; D.lapText = G.cfg?.mode ? 'LAP ' + Math.max(1, c.lap) : `LAP ${clamp(c.lap, 1, laps || 1)}/${laps || 1}`; D.lapNote = c.bestLap ? 'best ' + fmt(c.bestLap) : 'no lap yet';
+  if (solo || !o) { D.gap = c.bestLap ? fmt(c.bestLap) : '--'; D.gapNote = 'best lap'; D.good = 0; } else { const s = Math.min(99, Math.abs(o.progress - c.progress) * track.L.step / Math.max(12, c.speed)); D.gap = (p ? '-' : '+') + s.toFixed(1); D.gapNote = (p ? 'to ' : 'over ') + (o.code || o.name || ''); D.good = p ? (s < 1 ? 1 : 0) : s < 0.8 ? -1 : 1; } return D;
+}
 function shoot(mode, c, dt, o = {}) { // where a given camera wants to be, looking at car c
   cam.car = c; cam.mode = mode;
   const aspect = W / H, fxz = Math.sin(c.h), fzz = Math.cos(c.h), L = track.L;
   if (cam.snap) { cam.h = c.h; cam.y = c.y; } cam.h += wrap(c.h - cam.h) * (1 - Math.exp(-dt * (mode === 'heli' ? 1.8 : 5.5))); cam.y += (c.y - cam.y) * (1 - Math.exp(-dt * 9)); const hx = Math.sin(cam.h), hz = Math.cos(cam.h), p = Math.min(1, aspect);
   if (mode === 'chase') { const b = 7 / Math.sqrt(p) + (c.boosting ? 0.9 : 0); return { pos: V3(c.x - hx * b, cam.y + 2.75 - c.slope * b * 0.9, c.z - hz * b), tgt: V3(c.x + hx * 7, cam.y + 1.1 + c.slope * 7, c.z + hz * 7), fov: 56 + c.speed * 0.17 + (c.boosting ? 5 : 0), low: 1, hard: 1 }; }
-  if (mode === 'onboard') { const s = Math.sin(-(c.pitch || 0)), q = V3(c.x - fxz * 0.78, c.y + 1.3 - s * 0.78, c.z - fzz * 0.78); return { pos: q, tgt: V3(c.x + fxz * 14, c.y + 0.7 + s * 14, c.z + fzz * 14), fov: 70 + c.speed * 0.14 + (c.boosting ? 6 : 0), low: 1, hard: 1 }; }
+  if (mode === 'onboard') { // the camera on top of the air intake, looking over the driver's helmet at the wheel
+    const B = c.body; B.updateWorldMatrix(true, false); const at = (x, y, z) => V3(x, y, z).applyMatrix4(B.matrixWorld), e = at(0, 1.5, -0.47); return { pos: e, at: e, tgt: at(0, 1.5 - 2.2, 11.5), fov: vfov(66 + c.speed * 0.12 + (c.boosting ? 5 : 0), 62), roll: -c.roll * 0.55, low: 1, hard: 1, near: 0.12 }; }
   if (mode === 'immersive') { // inside the helmet: the head leans with the forces, looks into the bend and shakes over kerbs
-    const I = cam.eye ||= { x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0 }, k = 1 - Math.exp(-dt * 7), gl = clamp(c.w * c.speed / 60, -1, 1), al = clamp((c.speed - I.v) / Math.max(dt, 0.004) / 45, -1, 1); if (cam.snap) Object.assign(I, { x: 0, z: 0, yaw: 0, roll: 0, a: 0 }); I.v = c.speed; I.a = lerp(I.a || 0, al, k); I.x += (gl * 0.045 - I.x) * k; I.z += (-I.a * 0.03 - I.z) * k; I.roll += (gl * 0.075 - I.roll) * k;
-    const j = (c.sample + Math.round((9 + c.speed * 0.5) / L.step)) % L.n, look = clamp(wrap(Math.atan2(L.x[j] - c.x, L.z[j] - c.z) - c.h), -0.7, 0.7) * smooth(c.speed / 14); I.yaw += (look * 0.5 - I.yaw) * (1 - Math.exp(-dt * 4.5));
+    const I = cam.eye ||= { x: 0, y: 0, z: 0, yaw: 0, roll: 0, v: 0 }, k = 1 - Math.exp(-dt * 7), gl = clamp(c.w * c.speed / 60, -1, 1), al = clamp((c.speed - I.v) / Math.max(dt, 0.004) / 45, -1, 1); if (cam.snap) Object.assign(I, { x: 0, z: 0, yaw: 0, roll: 0, a: 0 }); I.v = c.speed; I.a = lerp(I.a || 0, al, k); const nar = clamp(W / H, 0.35, 1); I.x += (gl * 0.045 * nar - I.x) * k; I.z += (-I.a * 0.03 - I.z) * k; I.roll += (gl * 0.075 - I.roll) * k;
+    const j = (c.sample + Math.round((9 + c.speed * 0.5) / L.step)) % L.n, look = clamp(wrap(Math.atan2(L.x[j] - c.x, L.z[j] - c.z) - c.h), -0.7, 0.7) * smooth(c.speed / 14); I.yaw += (look * 0.5 * nar - I.yaw) * (1 - Math.exp(-dt * 4.5));
     const r = (c.rough || 0), jy = (Math.sin(G.t * 83) + Math.sin(G.t * 57)) * 0.006 * r + Math.sin(G.t * 31) * 0.0016 * c.speed / 60, B = c.body; B.updateWorldMatrix(true, false); const at = (x, y, z) => V3(x, y, z).applyMatrix4(B.matrixWorld), s = Math.sin(I.yaw), q = Math.cos(I.yaw), e = at(I.x, 0.905 + jy, 0.03 + I.z), t = at(I.x + s * 12, 0.905 - 1.35 + jy * 30 - I.a * 0.25, 0.03 + q * 12);
-    return { pos: e, tgt: t, fov: 74 + c.speed * 0.15 + (c.boosting ? 6 : 0), roll: -I.roll - c.roll * 0.5 + (Math.sin(G.t * 67) * 0.004) * r, low: 1, hard: 1, near: 0.07 };
+    return { pos: e, at: e, tgt: t, fov: vfov(74 + c.speed * 0.15 + (c.boosting ? 6 : 0), 64), roll: -I.roll - c.roll * 0.5 + (Math.sin(G.t * 67) * 0.004) * r, low: 1, hard: 1, near: 0.07 };
   }
   if (mode === 'heli') { const a = cam.h + (o.orbit ? G.t * 0.22 : Math.sin(G.t * 0.17) * 0.5), r = 25 / Math.sqrt(p); return { pos: V3(c.x - Math.sin(a) * r, cam.y + 16.5, c.z - Math.cos(a) * r), tgt: V3(c.x + hx * 8, cam.y + 0.5, c.z + hz * 8), fov: 42, low: 1, rate: 7 }; }
   if (mode === 'tv') {
@@ -924,7 +932,9 @@ function updateCamera(dt) {
   else { if (me.dead > 0 && (S === 'onboard' || S === 'chase' || S === 'immersive')) { const a = G.t * 0.7; v = { pos: V3(me.x + Math.sin(a) * 11, me.y + 5, me.z + Math.cos(a) * 11), tgt: V3(me.x, me.y + 1, me.z), fov: 55, low: 1, rate: 4 }; } else v = shoot(S, me, dt); }
   cut = cut || v.cut; const k = cut || v.hard ? 1 : 1 - Math.exp(-dt * v.rate), ox = cam.tgt.x, oz = cam.tgt.z; cam.snap = false;
   if (cut || v.hard) { cam.pos.copy(v.pos); cam.tgt.copy(v.tgt); cam.fov = v.fov; } else { cam.pos.lerp(v.pos, k); cam.tgt.lerp(v.tgt, k); cam.fov += (v.fov - cam.fov) * k; }
-  { const im = cam.mode === 'immersive' && inRace() && !!v.near, m = me || all[0]; if (cockpit.group.visible !== im) { cockpit.group.visible = im; document.body.classList.toggle('visor', im); for (const c of all) c.mat.userData.u.uEye.value = im && c === m ? 1 : 0; if (im) m.body.add(cockpit.group); } if (im) { if (cockpit.group.parent !== m.body) m.body.add(cockpit.group); cockpit.update(m, m.steer, m.speed * 5 / G.pace); } }
+  { // whoever is riding along gets the full cockpit; from anywhere outside, the car wears its own driver
+    const c = cam.car, near = v.at ? cam.pos.distanceTo(v.at) : 0, two = G.humans.length > 1, mode = !c || two || c.dead > 0 || !c.group.visible ? 0 : cam.mode === 'immersive' && v.near && near < 0.3 ? 1 : cam.mode === 'onboard' && ENV.uVox.value < 0.5 && near < 0.5 ? 2 : 0;
+    cockpit.show(c, mode); { const b = document.body.classList; b.toggle('visor', mode === 1); b.toggle('seat', mode > 0 && !!c.human); } if (mode) cockpit.update(c, dt, dash(c)); }
   const bump = inRace() && cam.car ? (cam.car.rough || 0) * { chase: 0.075, onboard: 0.05, immersive: 0.03, heli: 0.1, tv: 0, top: 0.42 }[cam.mode] || 0 : 0, sh = fx.shake * (v.low ? 0.22 : 1.7) + bump, dir = cam.tgt.clone().sub(cam.pos), D = dir.length(); dir.y = 0; dir.normalize();
   camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh * 0.6, cam.pos.z + (Math.random() - 0.5) * sh); camera.lookAt(cam.tgt); if (v.roll) camera.rotateZ(v.roll);
   const nr = v.near || (v.low ? 0.25 : 4); if (camera.fov !== cam.fov || camera.near !== nr) { camera.fov = cam.fov; camera.near = nr; camera.updateProjectionMatrix(); }
@@ -978,6 +988,8 @@ function tick(dt, render = true) {
   const n = weather.cur.night, U = post.u, me = G.humans[0], lava = track.theme.lava; U.bloomK.value = 0.1 + n * 0.16 + (lava ? 0.05 : 0); post.pre.uniforms.thr.value = lerp(1.9, 0.85, Math.max(n, lava ? 0.6 : 0)); U.expo.value = weather.cur.expo; U.time.value = G.t; U.rain.value = weather.cur.rain * (G.state === 'race' ? 0.6 : 1); U.warm.value = lava ? 0.1 : weather.key === 'sunset' ? 0.25 : 0; U.hurt.value = me && G.state === 'race' ? Math.max(0, me.damage - 65) / 35 * (0.7 + 0.3 * Math.sin(G.t * 7)) : 0;
   const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.mul.value = camState.low ? 0.9 : 1.1; fx.smoke.sunV.value.copy(weather.sunDir).transformDirection(camera.matrixWorldInverse); { const c = weather.cur.sun, m = Math.max(c.r, c.g, c.b, 0.01), k = clamp(weather.cur.sunI / 2.6, 0, 1); fx.smoke.warm.value.setRGB(lerp(0.8, c.r / m, k), lerp(0.84, c.g / m, k), lerp(0.9, c.b / m, k)); } fx.streaks.res.value.set(post.w, post.h); fx.fire.scale.value = ps * (camState.low ? 0.7 : 1); fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
   if (render) track.trim(camera, post.h);
+  if (render && cockpit.car && cockpit.glass) { // the mirrors, every few frames depending on quality
+    const c = cockpit.car, e = L.mirror || 0, K = cockpit, live = e > 0; for (const g of K.glass) g.visible = live; if (live && (!K.live || frameN % e === 0)) { K.live = 1; const v = K.seen, m = c.group.matrixWorld; v.position.set(0, 1.12, -0.6).applyMatrix4(m); v.up.set(0, 1, 0); v.lookAt(T0.set(0, 0.75, -20).applyMatrix4(m)); v.updateMatrixWorld(); K.mirror.map = post.mirror(v, [c.group, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, ...weather.weatherMeshes, ...all.map(o => o.ring), ...(track.crowd?.userData.parts || []), ...(track.grassU?.mesh ? [track.grassU.mesh] : [])]); if (!K.mirror.set) { K.mirror.set = 1; K.mirror.needsUpdate = true; } } } else if (cockpit.live) cockpit.live = 0;
   if (render) post.render(real, [track.flat, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, weather.sky, ...weather.weatherMeshes, ...all.map(c => c.ring), ...all.map(c => c.shade), ...(post.L.dryRefl ? [] : [...(track.crowd?.userData.parts || []), ...track.trees])], weather.cur.wet > 0.2 || (post.L.dryRefl && !lava));
 }
 
@@ -1010,6 +1022,7 @@ async function boot() {
   applyQuality(); const bar = k => { $('l-bar').style.transform = `scaleX(${k * 0.85})`; };
   await goHome(null, bar); tick(1 / 60, false);
   try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]); } catch {} // compile shaders off the main thread where supported
+  setTimeout(() => { try { if (!cockpit.built) { cockpit.build(); cockpit.paint(all[0].mat); } renderer.initTexture(cockpit.ftex); renderer.compileAsync(cockpit.group, camera, scene); } catch {} }, 2500); // have the cockpit ready before anyone climbs in
   bar(1.176); tick(1 / 60); $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 500); last = performance.now(); requestAnimationFrame(loop); voice.load(); tiltSetup(); { const l = [MONACO, ...CLASSICS.map(c => c.id), ...Object.values(CUPS).flatMap(c => c.rounds.map(r => r.seed))], next = () => { const s = l.shift(); if (!s) return; if (!inRace()) generateLayout(s); setTimeout(next, inRace() ? 2000 : 60); if (inRace()) l.unshift(s); }; setTimeout(next, 1500); } /* maps are worked out ahead, one at a time, so menus open at once */
   window.apex = { cal, calStart, calTick, tiltCal, tiltCentre, tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV, demo, wake, director, starLap, earnStar, showResults, quickCfg, cockpit, CUPS };
 }

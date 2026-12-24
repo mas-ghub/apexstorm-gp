@@ -4,11 +4,11 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 // px = pixel budget for the 3D view. The 60fps governor can go below it, never above.
 export const LEVELS = [
-  { name: 'Battery',  hint: 'Longest play time', px: 0.75e6, msaa: 0, shadow: 0,    bloom: 0, ao: 0, reflect: 0,    grass: 0,     blur: 0, lens: 0, parts: 0.4, spot: 0, leaf: 0.4, crowd: 0.25, fence: false , cache: 1, dryRefl: 0},
-  { name: 'Smooth',   hint: 'Shadows and glow', px: 1.3e6,  msaa: 0, shadow: 1024, bloom: 1, ao: 0, reflect: 0,    grass: 4500,  blur: 0, lens: 0, parts: 0.7, spot: 0, leaf: 0.55, crowd: 0.45, fence: true , cache: 1, dryRefl: 0},
-  { name: 'High',     hint: 'Grass, reflections, lens rain', px: 2.0e6,  msaa: 2, shadow: 2048, bloom: 1, ao: 0, reflect: 0.35, grass: 10000, blur: 0, lens: 1, parts: 1, spot: 1, leaf: 0.75, crowd: 0.6, fence: true , cache: 1, dryRefl: 0},
-  { name: 'Ultra',    hint: 'Ambient occlusion, speed blur', px: 4.2e6,  msaa: 4, shadow: 2048, bloom: 1, ao: 1, reflect: 0.5,  grass: 26000, blur: 1, lens: 1, parts: 1.3, spot: 1, leaf: 1, crowd: 1, fence: true , cache: 0, dryRefl: 1},
-  { name: 'Insane',   hint: 'Everything on, full resolution', px: 9e6,    msaa: 4, shadow: 4096, bloom: 1, ao: 1, reflect: 1,    grass: 60000, blur: 1, lens: 1, parts: 1.8, spot: 1, leaf: 1, crowd: 1, fence: true , cache: 0, dryRefl: 1},
+  { name: 'Battery',  hint: 'Longest play time', px: 0.75e6, msaa: 0, shadow: 0,    bloom: 0, ao: 0, reflect: 0,    grass: 0,     blur: 0, lens: 0, parts: 0.4, spot: 0, leaf: 0.4, crowd: 0.25, fence: false , cache: 1, dryRefl: 0, mirror: 0},
+  { name: 'Smooth',   hint: 'Shadows and glow', px: 1.3e6,  msaa: 0, shadow: 1024, bloom: 1, ao: 0, reflect: 0,    grass: 4500,  blur: 0, lens: 0, parts: 0.7, spot: 0, leaf: 0.55, crowd: 0.45, fence: true , cache: 1, dryRefl: 0, mirror: 0},
+  { name: 'High',     hint: 'Grass, reflections, lens rain', px: 2.0e6,  msaa: 2, shadow: 2048, bloom: 1, ao: 0, reflect: 0.35, grass: 10000, blur: 0, lens: 1, parts: 1, spot: 1, leaf: 0.75, crowd: 0.6, fence: true , cache: 1, dryRefl: 0, mirror: 4},
+  { name: 'Ultra',    hint: 'Ambient occlusion, speed blur', px: 4.2e6,  msaa: 4, shadow: 2048, bloom: 1, ao: 1, reflect: 0.5,  grass: 26000, blur: 1, lens: 1, parts: 1.3, spot: 1, leaf: 1, crowd: 1, fence: true , cache: 0, dryRefl: 1, mirror: 2},
+  { name: 'Insane',   hint: 'Everything on, full resolution', px: 9e6,    msaa: 4, shadow: 4096, bloom: 1, ao: 1, reflect: 1,    grass: 60000, blur: 1, lens: 1, parts: 1.8, spot: 1, leaf: 1, crowd: 1, fence: true , cache: 0, dryRefl: 1, mirror: 1},
 ];
 
 const vs = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
@@ -34,7 +34,7 @@ export class Post {
         float a=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283;float o=0.;float R=2.6;vec2 s=R/(-p.z*tanH*2.);
         for(int i=0;i<12;i++){float f=(float(i)+.5)/12.;float t=a+float(i)*2.4;vec3 v=P(vUv+vec2(cos(t),sin(t))*s*f)-p;float l=dot(v,v);
           o+=max(0.,dot(v,n)/sqrt(l+.0001)-.12)*smoothstep(R*R*1.6,0.,l);}
-        gl_FragColor=vec4(vec3(clamp(1.-o/12.*2.1*(1.-smoothstep(70.,170.,-p.z)),0.,1.)),1.);}`,
+        gl_FragColor=vec4(vec3(clamp(1.-o/12.*2.1*(1.-smoothstep(70.,170.,-p.z))*smoothstep(.5,2.2,-p.z),0.,1.)),1.);}`,
       { tD: { value: null }, tanH: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 } });
     this.u = {
       tS: { value: null }, tB: { value: null }, tA: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 }, bloomK: { value: 0.5 },
@@ -122,6 +122,11 @@ export class Post {
     s.background = null; r.shadowMap.autoUpdate = false; r.setClearAlpha(0);
     r.setRenderTarget(this.refl); r.clear(); r.render(s, v);
     s.background = bg; r.shadowMap.autoUpdate = auto; r.setClearAlpha(a); hide.forEach((o, i) => o.visible = vis[i]);
+  }
+  // the view behind, for the mirrors: drawn small, without the car it belongs to
+  mirror(cam, hide) {
+    const r = this.r, s = this.scene, auto = r.shadowMap.autoUpdate, on = this.reflOn.value, vis = hide.map(o => o.visible); this.rear ||= new THREE.WebGLRenderTarget(960, 160, { type: THREE.HalfFloatType, samples: 2 });
+    hide.forEach(o => o.visible = false); r.shadowMap.autoUpdate = false; this.reflOn.value = 0; r.setRenderTarget(this.rear); r.clear(); r.render(s, cam); this.reflOn.value = on; r.shadowMap.autoUpdate = auto; hide.forEach((o, i) => o.visible = vis[i]); return this.rear.texture;
   }
   render(dt, hide, needReflection) {
     const r = this.r, L = this.L, cam = this.camera;
