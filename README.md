@@ -42,6 +42,7 @@ If you add a file, add its path to `FILES` in `sw.js` so it is there offline.
 | `js/venues.js`, `js/landmarks.js` | The setting of each real circuit, and the landmarks in it |
 | `js/monaco.js` | The Monaco street circuit: layout, terrain, landmarks, harbour |
 | `js/cars.js`, `js/cockpit.js` | Cars, handling, rivals, contact, the cockpit with its working wheel display and mirrors |
+| `js/lens.js` | Rain on the camera lens: every drop lands, hangs, joins up and runs |
 | `js/driver.js` | The driver: gloves, helmet, torso and arms, sculpted by `tools/driver/make.py` |
 | `js/director.js` | The TV-style cameras of attract mode |
 | `js/version.js` | The version number on screen: raise it with every push |

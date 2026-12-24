@@ -9,13 +9,14 @@ import { Car, TEAMS, LIVERIES, collideCars, collideWalls, drive } from './cars.j
 import { FX, Weather, WEATHER, Helicopter, SkyShow } from './fx.js';
 import { Audio } from './audio.js';
 import { Voice, WHO } from './voice.js';
-import { Post, LEVELS } from './post.js';
+import { Post, LEVELS, touchLevels } from './post.js';
 import { Cockpit } from './cockpit.js';
 import { Director } from './director.js';
 import { VERSION, DATE } from './version.js';
 
 const $ = id => document.getElementById(id);
-const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
+const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1, handheld = matchMedia('(pointer: coarse)').matches; // a laptop with a touch screen is still a laptop
+if (handheld) touchLevels();
 
 // ---------------------------------------------------------------- saved progress
 const KEY = 'apexstorm-v1';
@@ -41,15 +42,15 @@ const post = new Post(renderer, scene, camera);
 ENV.uRefl = Object.assign(ENV.uRefl, post.reflTex); post.reflTex = ENV.uRefl; ENV.uReflM.value = post.reflM.value; post.reflM = ENV.uReflM; post.reflOn = ENV.uReflOn;
 
 // Quality slider sets the ceiling; the governor trades resolution, then effects, to hold 60fps.
-let W = 1, H = 1; const gov = { scale: 1, drop: 0, avg: 16, t: 0, ceil: 1, ceilT: 0, fps: 60 };
+let W = 1, H = 1; const gov = { scale: 1, drop: 0, avg: 16, t: 0, ceil: 1, ceilT: 0, fps: 60, js: 3 };
 const level = () => LEVELS[clamp(save.settings.q - 1 - gov.drop, 0, 4)];
 function resize() {
   W = innerWidth; H = innerHeight;
   const L = level(), dpr = Math.min(devicePixelRatio || 1, save.settings.q >= 5 ? 2.5 : 2);
   const base = Math.min(dpr, Math.sqrt(L.px / (W * H)));
-  const pr = Math.max(0.4, base * gov.scale);
-  renderer.setPixelRatio(1); renderer.setSize(Math.round(W * pr), Math.round(H * pr), false);
-  post.setSize(W * pr, H * pr, L);
+  const pr = Math.max(0.4, base), cw = Math.round(W * pr), ch = Math.round(H * pr), cv = renderer.domElement;
+  if (cv.width !== cw || cv.height !== ch) { renderer.setPixelRatio(1); renderer.setSize(cw, ch, false); }
+  post.scale = gov.scale; post.setSize(cw, ch, L); post.setScale(gov.scale);
   camera.aspect = W / H; camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -63,7 +64,7 @@ const sky = new SkyShow(scene);
 const all = TEAMS.map((_, i) => new Car(i, scene));
 let cars = all; // cars taking part in this session
 const cockpit = new Cockpit(), director = new Director(), T0 = new THREE.Vector3();
-fx.onShock = (x, z, s) => post.shock(x, z, s);
+fx.onShock = (x, z, s, y) => post.shock(x, z, s, y);
 const lamp = new THREE.SpotLight(0xfff0cf, 0, 75, 0.42, 0.85, 1.1); lamp.visible = false; scene.add(lamp, lamp.target);
 let track = null;
 
@@ -133,7 +134,7 @@ async function prepare(cfg, bar) { // returns false if something newer took over
   dynShadows(); for (const c of all) c.setStyle(cfg.look); heli.setStyle(cfg.look); sky.setStyle(cfg.look); return true;
 }
 function lineUp(cfg) { // put the field on the grid of the current track
-  G.cfg = cfg; fx.clear(); audio.silence(); voice.clear(); weather.set(cfg.wx, true);
+  G.cfg = cfg; fx.clear(); post.lens.clear(); audio.silence(); voice.clear(); weather.set(cfg.wx, true);
   const solo = cfg.mode === 'time'; cars = solo ? [all[0]] : [...all];
   all.forEach(c => { c.group.visible = cars.includes(c); c.x = c.z = 9999; }); all[0].setLivery(LIVERIES[save.livery]);
   G.humans = []; const humans = cfg.humans | 0, r = rng(cfg.seed + 99), order = solo ? [] : all.map((_, i) => i).slice(humans).sort(() => r() - 0.5);
@@ -167,12 +168,12 @@ function demoTick(dt) {
 }
 $('attract').addEventListener('pointerup', () => setTimeout(wake, 30));
 // home screen: the circuit you are about to race, with a live demo race running on it
-async function goHome(cfg, bar) {
+async function goHome(cfg, bar) { regain();
   cfg ||= G.next || quickCfg(); G.next = cfg; closeSheet(); setState('home'); G.camT = 0; if (track) setScreen('home');
   save.seen = 1; if (!await prepare(cfg, bar || null)) return; lineUp({ ...cfg, humans: 0, laps: 999, skill: 0.86, mode: '' }); G.go = true; cars.forEach(c => { c.energy = 1; }); drawHome(); setScreen('home');
 }
 const quickCfg = () => !save.seen ? classicCfg(classic('Spa')) : Math.random() < 0.72 ? calendarCfg(pick(CALENDAR.filter(n => nStars(save.stars[n === 'Monaco' ? MONACO : classic(n).id]) < 3 && !(G.next && generateLayout(G.next.seed).name === n)).concat(chance(0.2) ? CALENDAR : []) ) || pick(CALENDAR)) : Math.random() < 0.5 ? classicCfg(pick(CLASSICS)) : ({ seed: 1000 + Math.floor(Math.random() * 99999), theme: pick(THEME_KEYS), wx: pick(['clear', 'clear', 'sunset', 'overcast', 'rain', 'night']), laps: 3, skill: save.quickSkill || 0.68, humans: 1, label: 'Quick race' });
-async function startRace(cfg) {
+async function startRace(cfg) { regain();
   fix(cfg); audio.unlock(); closeSheet(); const wait = track && same(track.cfg, { ...cfg, look: save.settings.look }) ? null : $('wait');
   if (wait) { $('w-name').textContent = generateLayout(cfg.seed).name; $('w-map').innerHTML = outline(cfg.seed); wait.style.background = THEMES[cfg.theme].ui; wait.classList.add('on'); $('w-bar').style.transform = 'scaleX(0)'; await nextFrame(); }
   const ok = await prepare(cfg, wait ? k => { $('w-bar').style.transform = `scaleX(${k})`; } : null); if (!ok) return;
@@ -728,6 +729,7 @@ function drawTracks() { // pick a circuit: it opens on the home screen, ready fo
 function drawQ() { const own = THEMES[qr.theme].fixed, seed = own || qr.seed; $('q-seed').value = seed; $('q-seed').disabled = $('q-dice').disabled = !!own; const L = generateLayout(seed); $('q-map').innerHTML = outline(seed, 12); $('q-map').style.color = THEMES[qr.theme].ui; $('q-name').textContent = L.name; }
 $('q-seed').oninput = e => { qr.seed = Math.max(1, parseInt(e.target.value) || 1); if (SPECIAL[qr.seed]) qr.seed++; clearTimeout(qr.t); qr.t = setTimeout(drawQ, 250); }; $('q-dice').onclick = () => { if (THEMES[qr.theme].fixed) return; qr.seed = 1000 + Math.floor(Math.random() * 98999); audio.sfx('ui'); drawQ(); };
 $('q-go').onclick = () => startRace({ seed: qr.seed, theme: qr.theme, wx: qr.wx, skill: qr.skill, hazards: qr.hazards, mode: qr.mode, laps: qr.mode ? 99 : qr.laps, humans: qr.mode === 'time' ? 1 : qr.humans, label: { elim: 'Elimination', time: 'Time trial' }[qr.mode] || 'Custom race' });
+$('s-test').onclick = async () => { audio.sfx('ui'); $('s-test').disabled = true; $('s-tout').innerHTML = await speedTest(t => $('s-tout').textContent = t) || ''; $('s-test').disabled = false; };
 $('s-sens').oninput = e => { save.settings.sens = +e.target.value; persist(); };
 function syncQ() { for (const p of ['s', 'p']) { const l = LEVELS[save.settings.q - 1]; $(p + '-q').value = save.settings.q; $(p + '-qn').innerHTML = `<b>${l.name}</b> ${l.hint}`; } }
 for (const p of ['s', 'p']) $(p + '-q').oninput = e => { save.settings.q = +e.target.value; gov.scale = gov.ceil = 1; gov.drop = 0; persist(); syncQ(); applyQuality(); };
@@ -756,7 +758,7 @@ function dynShadows() { // on the lighter levels only scenery goes into the shad
 }
 function applyQuality(auto) {
   const L = level(), sun = weather.sun, sh = sun.shadow, want = LEVELS[save.settings.q - 1].shadow > 0; if (sun.castShadow !== want) sun.castShadow = want;
-  const sz = L.shadow || 1024; if (sh.mapSize.x !== sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.dens = L.parts; dynShadows(); if (!auto) track?.setDetail(L); /* the governor never removes scenery mid-race */ const sp = LEVELS[save.settings.q - 1].spot > 0; if (lamp.visible !== sp) lamp.visible = sp; resize();
+  const sz = L.shadow || 1024; if (sh.mapSize.x !== sz) { sh.mapSize.set(sz, sz); sh.map?.dispose(); sh.map = null; } fx.dens = L.parts; fx.smoke.budget = L.fill; fx.fire.budget = L.fill * 0.7; weather.rainN = [700, 1300, 2300, 4500, 9000][LEVELS.indexOf(L)]; dynShadows(); if (!auto || !inRace()) track?.setDetail(L); const sp = LEVELS[save.settings.q - 1].spot > 0; if (lamp.visible !== sp) lamp.visible = sp; resize();
 }
 $('tilt-go').onclick = tiltOn; $('tilt-copy').onclick = async () => { const u = 'https://claude.ai/artifact/3f1Uj3Y3C34xkQ9Ar3sSNB'; try { await navigator.clipboard.writeText(u); $('tilt-copy').textContent = 'Link copied'; } catch { $('tilt-copy').textContent = u; } };
 $('p-set').onclick = () => openSheet('settings'); $('tilt-cal').onclick = $('p-cal').onclick = calStart; $('cal-x').onclick = calEnd; $('cal-set').onclick = () => { setStraight(); calShow(); cal.note = 5; audio.sfx('pickup'); navigator.vibrate?.(30); }; $('cal-deg').oninput = e => calSave({ l: +e.target.value, r: +e.target.value }); $('cal-flip').onclick = () => { save.settings.flip = !save.settings.flip; persist(); calShow(); audio.sfx('ui'); }; $('cal-std').onclick = () => { save.settings.cals = null; save.settings.flip = false; delete save.settings.frame; persist(); calShow(); audio.sfx('ui'); }; $('bCentre').onclick = tiltCentre; $('tilt-reset').onclick = () => { save.settings.cals = null; save.settings.flip = false; persist(); tiltNote(); toast('Level is straight ahead again'); };
@@ -829,7 +831,7 @@ function updateHud(dt) {
     if (G.worst - pos >= 4) { G.worst = pos; voice.say('lead', 'comeback', 1, 60); }
     G.worst = Math.max(G.worst || 0, pos);
   }
-  { const N = track.L.names; let w = ''; if (N && G.go) { w = N[N.length - 1][0]; for (const [t, i] of N) if (i <= me.sample) w = t; if (w !== G.where) { if (G.where && voice.has('place', 'at_' + w) && !me.finished && chance(me.lap < 2 ? 1 : 0.3)) voice.say('place', 'at_' + w, w === 'Eau Rouge' ? 1 : 0, 50); G.where = w; } } else G.where = '';
+  { const N = track.L.names; let w = ''; if (N?.length && G.go) { w = N[N.length - 1][0]; for (const [t, i] of N) if (i <= me.sample) w = t; if (w !== G.where) { if (G.where && voice.has('place', 'at_' + w) && !me.finished && chance(me.lap < 2 ? 1 : 0.3)) voice.say('place', 'at_' + w, w === 'Eau Rouge' ? 1 : 0, 50); G.where = w; } } else G.where = '';
     const L = track.L, S = L.survey, d = $('hill').lastChild; if (d) d.style.transform = `translate(${(me.sample / L.n * hudHill()).toFixed(1)}px,${(hillY(me.sample) * 26).toFixed(1)}px)`; const g = Math.round((L.y[(me.sample + 5) % L.n] - L.y[(me.sample - 5 + L.n) % L.n]) / (10 * L.step) * (L.grade || 1) * 100); G.gr = Math.abs(g - (G.gr || 0)) > 1 || Math.abs(g) < 4 ? g : G.gr; txt('where', w + (Math.abs(G.gr) > 3 ? `${w ? '  ' : ''}${G.gr > 0 ? '\u25b2' : '\u25bc'} ${Math.abs(G.gr)}%` : '')); }
   const tw = me.tow > 0.35; if (hudWas.tow !== tw) $('tow').style.opacity = (hudWas.tow = tw) ? 1 : 0;
   if (G.cfg.mode === 'elim' && G.go) txt('lap', `Next out in ${Math.max(0, Math.ceil(G.nextOut))}s`);
@@ -938,7 +940,7 @@ function updateCamera(dt) {
   const bump = inRace() && cam.car ? (cam.car.rough || 0) * { chase: 0.075, onboard: 0.05, immersive: 0.03, heli: 0.1, tv: 0, top: 0.42 }[cam.mode] || 0 : 0, sh = fx.shake * (v.low ? 0.22 : 1.7) + bump, dir = cam.tgt.clone().sub(cam.pos), D = dir.length(); dir.y = 0; dir.normalize();
   camera.position.set(cam.pos.x + (Math.random() - 0.5) * sh, cam.pos.y + (Math.random() - 0.5) * sh * 0.6, cam.pos.z + (Math.random() - 0.5) * sh); camera.lookAt(cam.tgt); if (v.roll) camera.rotateZ(v.roll);
   const nr = v.near || (v.low ? 0.25 : 4); if (camera.fov !== cam.fov || camera.near !== nr) { camera.fov = cam.fov; camera.near = nr; camera.updateProjectionMatrix(); }
-  const tanH = Math.tan(cam.fov * Math.PI / 360), aspect = W / H, C = camState; C.x = cam.tgt.x; C.y = cam.tgt.y; C.z = cam.tgt.z; C.yaw = Math.atan2(cam.pos.x - cam.tgt.x, cam.pos.z - cam.tgt.z); C.low = !!v.low; C.d = D;
+  const tanH = Math.tan(cam.fov * Math.PI / 360), aspect = W / H, C = camState; C.x = cam.tgt.x; C.y = cam.tgt.y; C.z = cam.tgt.z; C.yaw = Math.atan2(cam.pos.x - cam.tgt.x, cam.pos.z - cam.tgt.z); C.low = !!v.low; C.d = D; C.eye = camera.position; C.flow = cam.mode === 'immersive' || cam.mode === 'onboard' ? 1 : v.low ? 0.45 : 0;
   if (v.low) { const n = Math.min(D, 16); C.sx = cam.pos.x + dir.x * (n + 56); C.sz = cam.pos.z + dir.z * (n + 56); C.gx = cam.pos.x + dir.x * (n + 38); C.gz = cam.pos.z + dir.z * (n + 38); C.span = 128; C.rx = cam.pos.x + dir.x * 16; C.rz = cam.pos.z + dir.z * 16; C.rw = 58; C.y = cam.pos.y - 2; } else { C.sx = C.gx = C.rx = C.x; C.sz = C.gz = C.rz = C.z; C.rw = 150; C.span = clamp(2 * D * tanH * Math.max(1, aspect) * 1.15, 110, 270); }
   const half = v.low ? 100 : Math.round(clamp(D * tanH * Math.max(1, aspect) * 1.34, 60, 280) / 20) * 20, sc = weather.sun.shadow.camera; if (sc.right !== half) { sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.near = 1; sc.far = 480; sc.updateProjectionMatrix(); weather.sun.shadow.normalBias = half / 260; weather.sun.shadow.bias = -0.0002 - half * 2e-6; }
   { // whatever stands between a high camera and the car dissolves; tunnel roofs lift off for overhead views
@@ -985,20 +987,38 @@ function tick(dt, render = true) {
     heli.update(dt, G.t, q.x, q.z, night, fx, q.y, q, camState.low); track.waterMat.uniforms.heli.value.set(heli.pos.x, heli.pos.z, 1); if (track.grassU) track.grassU.heli.value.set(heli.pos.x, heli.pos.z);
     if (inRace()) updateHud(dt); else demoTick(dt); updateAudio();
   }
-  const n = weather.cur.night, U = post.u, me = G.humans[0], lava = track.theme.lava; U.bloomK.value = 0.1 + n * 0.16 + (lava ? 0.05 : 0); post.pre.uniforms.thr.value = lerp(1.9, 0.85, Math.max(n, lava ? 0.6 : 0)); U.expo.value = weather.cur.expo; U.time.value = G.t; U.rain.value = weather.cur.rain * (G.state === 'race' ? 0.6 : 1); U.warm.value = lava ? 0.1 : weather.key === 'sunset' ? 0.25 : 0; U.hurt.value = me && G.state === 'race' ? Math.max(0, me.damage - 65) / 35 * (0.7 + 0.3 * Math.sin(G.t * 7)) : 0;
-  const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.mul.value = camState.low ? 0.9 : 1.1; fx.smoke.sunV.value.copy(weather.sunDir).transformDirection(camera.matrixWorldInverse); { const c = weather.cur.sun, m = Math.max(c.r, c.g, c.b, 0.01), k = clamp(weather.cur.sunI / 2.6, 0, 1); fx.smoke.warm.value.setRGB(lerp(0.8, c.r / m, k), lerp(0.84, c.g / m, k), lerp(0.9, c.b / m, k)); } fx.streaks.res.value.set(post.w, post.h); fx.fire.scale.value = ps * (camState.low ? 0.7 : 1); fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
-  if (render) track.trim(camera, post.h);
+  const n = weather.cur.night, U = post.u, me = G.humans[0], lava = track.theme.lava; U.bloomK.value = 0.1 + n * 0.16 + (lava ? 0.05 : 0); post.pre.uniforms.thr.value = lerp(1.9, 0.85, Math.max(n, lava ? 0.6 : 0)); U.expo.value = weather.cur.expo; U.time.value = G.t; U.warm.value = lava ? 0.1 : weather.key === 'sunset' ? 0.25 : 0; U.hurt.value = me && G.state === 'race' ? Math.max(0, me.damage - 65) / 35 * (0.7 + 0.3 * Math.sin(G.t * 7)) : 0;
+  const ps = post.h / (2 * Math.tan(camera.fov * Math.PI / 360)); fx.smoke.mul.value = camState.low ? 0.9 : 1.1; fx.smoke.sunV.value.copy(weather.sunDir).transformDirection(camera.matrixWorldInverse); { const c = weather.cur.sun, m = Math.max(c.r, c.g, c.b, 0.01), k = clamp(weather.cur.sunI / 2.6, 0, 1); fx.smoke.warm.value.setRGB(lerp(0.8, c.r / m, k), lerp(0.84, c.g / m, k), lerp(0.9, c.b / m, k)); } fx.streaks.res.value.set(post.w, post.h); weather.rainU.res.value.set(post.w, post.h); fx.fire.mul.value = camState.low ? 0.7 : 1; fx.lens = Math.sqrt(0.785 / camera.aspect) / (2 * Math.tan(camera.fov * Math.PI / 360)); { const e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1; fx.fx = -e[8] / l; fx.fz = -e[10] / l; } fx.glow.scale.value = ps * (camState.low ? 0.24 : 1); frameN++; const L = level(); 
+  if (render) { track.trim(camera, post.h); const z = Math.tan(camera.fov * Math.PI / 360) / 0.6 * ([1.2, 1.1, 1, 0.65, 0.4][LEVELS.indexOf(L)] || 1), p = camera.position; for (const c of cars) if (c.dead <= 0) c.detail(Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) * (c === cam.car && camState.low ? 0 : z)); }
+  if (L.lens && !G.paused) { const q = cam.car, sp = q ? clamp(q.speed / 70, 0, 1) : 0, riding = camState.flow > 0.4; let r = weather.cur.rain * (1 - (G.tun || 0)) * (G.state === 'home' && !demo.on ? 0.5 : 1); if (riding && weather.cur.wet > 0.5 && q && G.go) for (const o of cars) { if (o === q || o.dead > 0 || o.speed < 20) continue; const dx = o.x - q.x, dz = o.z - q.z, f = dx * Math.sin(q.h) + dz * Math.cos(q.h), d = Math.hypot(dx, dz); if (f > 2 && d < 24 && Math.abs(dx * Math.cos(q.h) - dz * Math.sin(q.h)) < 3.5) r = Math.min(1.35, r + (1 - d / 24) * 0.7); } post.lens.update(Math.min(0.05, dt), r, riding ? sp : 0, camState.flow || 0); } // more on the glass when you follow somebody's spray
   if (render && cockpit.car && cockpit.glass) { // the mirrors, every few frames depending on quality
     const c = cockpit.car, e = L.mirror || 0, K = cockpit, live = e > 0; for (const g of K.glass) g.visible = live; if (live && (!K.live || frameN % e === 0)) { K.live = 1; const v = K.seen, m = c.group.matrixWorld; v.position.set(0, 1.12, -0.6).applyMatrix4(m); v.up.set(0, 1, 0); v.lookAt(T0.set(0, 0.75, -20).applyMatrix4(m)); v.updateMatrixWorld(); K.mirror.map = post.mirror(v, [c.group, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, ...weather.weatherMeshes, ...all.map(o => o.ring), ...(track.crowd?.userData.parts || []), ...(track.grassU?.mesh ? [track.grassU.mesh] : [])]); if (!K.mirror.set) { K.mirror.set = 1; K.mirror.needsUpdate = true; } } } else if (cockpit.live) cockpit.live = 0;
-  if (render) post.render(real, [track.flat, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, weather.sky, ...weather.weatherMeshes, ...all.map(c => c.ring), ...all.map(c => c.shade), ...(post.L.dryRefl ? [] : [...(track.crowd?.userData.parts || []), ...track.trees])], weather.cur.wet > 0.2 || (post.L.dryRefl && !lava));
+  post.level = weather.cur.wet > 0.2 && cam.car ? cam.car.y : 0; if (render) post.render(real, [track.flat, fx.smoke.mesh, fx.fire.mesh, fx.glow.mesh, weather.sky, ...weather.weatherMeshes, ...all.map(c => c.ring), ...all.map(c => c.shade), ...(post.L.dryRefl ? [] : [...(track.crowd?.userData.parts || []), ...track.trees])], weather.cur.wet > 0.2 || (post.L.dryRefl && !lava));
 }
 
 function loop(now) {
-  requestAnimationFrame(loop);
+  requestAnimationFrame(loop); if (testing || (handheld && now - last < 10 && now >= last)) return; // 120 Hz screens: a steady 60 keeps the device cool, and so fast
   const raw = now - last; last = now;
   const dt = Math.min(0.05, raw / 1000);
-  tick(dt);
+  const t0 = performance.now(); tick(dt); gov.js += (performance.now() - t0 - gov.js) * 0.06;
   governor(raw);
+}
+const regain = () => { if (gov.drop > 0 && gov.good > 15 && gov.scale > 0.96) { gov.drop--; gov.scale = 0.8; gov.ceil = 1; gov.good = 0; applyQuality(); saveGov(); } }; // things have been going well: try the fuller look again, between races
+function saveGov() { save.settings.gov = { q: save.settings.q, scale: +gov.scale.toFixed(2), drop: gov.drop, v: 9 }; persist(); }
+// how long this device really takes to draw a frame. Reading one pixel back makes the graphics chip finish first
+const px1 = new Uint8Array(4); function clock(n = 4, render = true) { const gl = renderer.getContext(), l = []; for (let i = 0; i < n + 1; i++) { const t = performance.now(); tick(1 / 60, render); if (render) { renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px1); } if (i) l.push(performance.now() - t); } return l.sort((a, b) => a - b)[l.length >> 1]; }
+const fits = ms => clamp(Math.sqrt(Math.max(0, 12.5 - ms * 0.35) / (ms * 0.65)), 0, 1); // about two thirds of the time goes on pixels
+function firstTune() { // start each device at a size it can hold, instead of finding out during the first race
+  if (!save.settings.hold60 || (save.settings.gov?.v === 9 && save.settings.gov.q === save.settings.q)) return; const t0 = performance.now(); for (let k = 0; k < 3 && performance.now() - t0 < 900; k++) { const s = fits(clock(3)); if (s >= (handheld ? 0.62 : 0.58)) { gov.scale = gov.ceil = Math.max(0.6, s); break; } if (gov.drop > 0 || save.settings.q < 2) { gov.scale = 0.6; break; } gov.drop++; gov.scale = 1; applyQuality(); } gov.ceil = 1; applyQuality(); saveGov();
+}
+let testing = false; async function speedTest(say) {
+  if (testing) return; testing = true; const wait = () => new Promise(r => setTimeout(r, 60)), keep = { q: save.settings.q, cam: save.settings.cam }, T = []; let best = 1, res = '';
+  try {
+    gov.scale = gov.ceil = 1; gov.drop = 0; for (let q = 1; q <= 5; q++) { say(`Testing ${LEVELS[q - 1].name}, ${q} of 5`); save.settings.q = q; applyQuality(); await wait(); clock(2); await wait(); const ms = clock(6); T.push(ms); if (fits(ms) >= 0.8) best = q; if (ms > 60) break; await wait(); }
+    save.settings.q = best; applyQuality(); clock(2); say('Finding what takes the time'); await wait(); const full = clock(6), game = clock(20, false); post.setScale(0.5); const half = clock(6); post.setScale(1); const vis = track.group.visible; track.group.visible = false; const bare = clock(5); track.group.visible = vis; const pixels = Math.max(0, (full - half) / 0.75);
+    gov.scale = Math.max(0.6, fits(full)); applyQuality(); saveGov(); const f = v => v.toFixed(1); res = `<b>${LEVELS[best - 1].name} is the best setting for this device.</b> A frame takes ${f(full)} ms; anything under 16 holds 60 fps.<br>Pixels ${f(pixels)}, circuit ${f(Math.max(0, full - bare))}, game ${f(game)}.<br>All steps: ${T.map(f).join(', ')} ms. Screen ${W}×${H}, version ${VERSION}.`;
+  } catch (e) { save.settings.q = keep.q; applyQuality(); res = 'The test could not finish. Nothing was changed.'; }
+  save.settings.cam = keep.cam; persist(); syncQ(); testing = false; last = performance.now(); return res;
 }
 function governor(raw) {
   // governor: shed resolution first, then whole effect tiers; climb back slowly and remember what failed
@@ -1007,23 +1027,23 @@ function governor(raw) {
   if (save.settings.fps && gov.t % 0.5 < 0.02) $('fps').textContent = `${Math.round(gov.fps)} fps · ${LEVELS.indexOf(level()) + 1}/5 · ${post.w}×${post.h}`;
   $('fps').style.display = save.settings.fps ? 'block' : 'none';
   if (G.sheet === 'settings') { $('tilt-dot').style.left = 50 + tiltSteer() * 46 + '%'; if (tilt.state === 'on' && Math.floor(gov.t * 5) !== tilt.dbg) { tilt.dbg = Math.floor(gov.t * 5); $('tilt-dbg').textContent = `Sensor: turned ${Math.round(tilt.raw)}\u00b0, leaning ${Math.round(tilt.lean)}\u00b0, holding ${screenAngle()}\u00b0, browser says ${osAngle()}\u00b0.`; } } calTick(Math.min(0.1, raw / 1000)); if (tiltLive() && G.state === 'race') $('t-dot').style.transform = `translateX(${(tiltSteer() * 50).toFixed(1)}%)`;
-  if (!save.settings.hold60 || document.hidden || gov.t < (gov.avg > 24 ? 0.5 : 1.3)) return;
-  if (gov.avg > 18.6) {
-    gov.ceil = gov.scale - 0.05; gov.ceilT = 0;
-    if (gov.scale > 0.62) gov.scale = Math.max(0.6, gov.scale * clamp(Math.sqrt(16 / gov.avg), 0.75, 0.93));
-    else if (save.settings.q - 1 - gov.drop > 0) { gov.drop++; gov.scale = 0.85; gov.ceil = 1; }
-    else { gov.t = 0; return; }
-    gov.t = 0; gov.avg = 16.7; save.settings.gov = { q: save.settings.q, scale: gov.scale, drop: gov.drop }; persist(); applyQuality(true);
-  } else if (gov.avg < 17.2 && gov.t > 6 && gov.scale < 1 && (gov.scale + 0.08 <= gov.ceil || gov.ceilT > 45)) { gov.scale = Math.min(1, gov.scale + 0.08); gov.t = 0; applyQuality(true); }
+  if (!save.settings.hold60 || document.hidden || gov.t < 0.3) return; const was = gov.scale, low = handheld ? 0.6 : 0.55, slow = gov.avg > 18.4, busy = gov.js > 11; gov.t = 0;
+  if (slow) { // draw a little less of the picture, a small step at a time. If the picture is not what is slow, or it is as small as it should get, drop a whole step of effects
+    gov.ceil = Math.min(gov.ceil, gov.scale - 0.03); gov.ceilT = 0; gov.good = 0; gov.bad = (gov.bad || 0) + 1;
+    if (!busy && gov.scale > low) gov.scale = Math.max(low, gov.scale * clamp(Math.sqrt(16.4 / gov.avg), 0.86, 0.97));
+    else if (gov.bad > 5 && save.settings.q - 1 - gov.drop > 0) { gov.drop++; gov.scale = busy ? gov.scale : 0.8; gov.ceil = 1; gov.bad = 0; applyQuality(true); saveGov(); return; }
+    gov.avg += (17.2 - gov.avg) * 0.5;
+  } else { gov.bad = 0; gov.good = (gov.good || 0) + 0.3; if (gov.ceilT > 25) { gov.ceil = Math.min(1, gov.ceil + 0.05); gov.ceilT = 10; } if (gov.avg < 17.3 && gov.good > 1.5 && gov.scale < gov.ceil) gov.scale = Math.min(gov.ceil, gov.scale + 0.012); }
+  if (gov.scale !== was) { post.setScale(gov.scale); if ((gov.saveT = (gov.saveT || 0) + 1) % 20 === 0) saveGov(); }
 }
 
 async function boot() {
-  const gm = save.settings.gov; if (gm?.q === save.settings.q) { gov.scale = clamp(gm.scale, 0.6, 1); gov.drop = clamp(gm.drop | 0, 0, 4); }
+  const gm = save.settings.gov; if (gm?.v === 9 && gm.q === save.settings.q) { gov.scale = clamp(gm.scale, 0.6, 1); gov.drop = clamp(gm.drop | 0, 0, 4); }
   applyQuality(); const bar = k => { $('l-bar').style.transform = `scaleX(${k * 0.85})`; };
   await goHome(null, bar); tick(1 / 60, false);
   try { await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]); } catch {} // compile shaders off the main thread where supported
   setTimeout(() => { try { if (!cockpit.built) { cockpit.build(); cockpit.paint(all[0].mat); } renderer.initTexture(cockpit.ftex); renderer.compileAsync(cockpit.group, camera, scene); } catch {} }, 2500); // have the cockpit ready before anyone climbs in
-  bar(1.176); tick(1 / 60); $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 500); last = performance.now(); requestAnimationFrame(loop); voice.load(); tiltSetup(); { const l = [MONACO, ...CLASSICS.map(c => c.id), ...Object.values(CUPS).flatMap(c => c.rounds.map(r => r.seed))], next = () => { const s = l.shift(); if (!s) return; if (!inRace()) generateLayout(s); setTimeout(next, inRace() ? 2000 : 60); if (inRace()) l.unshift(s); }; setTimeout(next, 1500); } /* maps are worked out ahead, one at a time, so menus open at once */
+  try { firstTune(); } catch {} bar(1.176); tick(1 / 60); $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 500); last = performance.now(); requestAnimationFrame(loop); voice.load(); tiltSetup(); { const l = [MONACO, ...CLASSICS.map(c => c.id), ...Object.values(CUPS).flatMap(c => c.rounds.map(r => r.seed))], next = () => { const s = l.shift(); if (!s) return; if (!inRace()) generateLayout(s); setTimeout(next, inRace() ? 2000 : 60); if (inRace()) l.unshift(s); }; setTimeout(next, 1500); } /* maps are worked out ahead, one at a time, so menus open at once */
   window.apex = { cal, calStart, calTick, tiltCal, tiltCentre, tiltSetup, tiltArm, tiltNote, taps, heliPos: () => heli.pos, governor, thumb, reach, tilt, tiltOn, tiltSteer, G, all, get cars() { return cars; }, camera, cam, post, renderer, audio, voice, tick, startRace, goHome, openMenu, openSheet, weather, save, gov, applyQuality, sky, fx, camState, touch, get track() { return track; }, endlessCfg, dailyCfg, cupCfg, prepare, ENV, demo, wake, director, starLap, earnStar, showResults, quickCfg, cockpit, CUPS };
 }
 boot();

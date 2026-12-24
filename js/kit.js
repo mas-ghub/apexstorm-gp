@@ -3,14 +3,16 @@ import * as THREE from 'three';
 import { clamp } from './util.js';
 
 // live environment values shared by every material, so shaders compile once per session
-export const ENV = { uNight: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0 }, uVox: { value: 0 }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uHalf: { value: 8.5 }, uTunR: { value: new THREE.Vector2(1e6, 1e6) }, uCut: { value: new THREE.Vector4() }, uRoof: { value: 0 } };
-export const NOISE = `float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
+export const ENV = { uNight: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0 }, uVox: { value: 0 }, uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uHalf: { value: 8.5 }, uTunR: { value: new THREE.Vector2(1e6, 1e6) }, uCut: { value: new THREE.Vector4() }, uRoof: { value: 0 }, uRain: { value: 0 } };
+// smooth noise comes from a small table instead of being worked out for every pixel: the same look for a fraction of the work
+export const NZ = { value: (() => { const n = 256, d = new Uint16Array(n * n); let s = 7; for (let i = 0; i < d.length; i++) { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; const r = Math.imul(s ^ s >>> 12, 0x297a2d39); d[i] = THREE.DataUtils.toHalfFloat(((r ^ r >>> 15) >>> 0) / 4294967296); } const t = new THREE.DataTexture(d, n, n, THREE.RedFormat, THREE.HalfFloatType); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; t.userData.shared = true; return t; })() };
+export const NOISE = `uniform highp sampler2D uNz;float h2(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+float vn(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return texture2D(uNz,(i+f+.5)/256.).r;}
 float cloud(vec2 p,float t){return smoothstep(.46,.72,vn(p*.011+t*vec2(.022,.009))*.68+vn(p*.031+t*vec2(.03,.02))*.32);}
 `;
 // give a material extra shader code under a stable cache key
 export function patch(mat, key, uniforms, edit) {
-  mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, uniforms); edit(sh); };
+  mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, uniforms, { uNz: NZ }); edit(sh); };
   mat.customProgramCacheKey = () => key;
   mat.userData.shared = true;
   return mat;
@@ -69,7 +71,23 @@ const std = o => new THREE.MeshStandardMaterial(o);
 // buildings between the camera and your car dissolve, and tunnel roofs lift off when seen from above
 const cutFrag = `#include <clipping_planes_fragment>
 {float d0=h2(floor(gl_FragCoord.xy)*.731+.37);if(vMt>12.5&&vMt<14.5&&d0<uRoof)discard;if(vMt>14.5&&uVox<.5){float bx=fract(dot(vLp,abs(vLn.x)>.5?vec3(0.,0.,1.):vec3(1.,0.,0.))*1.9),fw=fwidth(vLp.x+vLp.z)*1.9;if(fw<.35?abs(bx-.5)>.075+fw*.4:d0>.24)discard;}if(uCut.w>0.){vec3 a=uCut.xyz-cameraPosition,b=vWq-cameraPosition;float t=dot(b,a)/dot(a,a),l=length(b-a*t);if(t>.02&&t<.985&&vWq.y>uCut.y+1.2&&d0<smoothstep(uCut.w,uCut.w*.72,l))discard;}}`;
-const arch = cut => patch(std({ vertexColors: true, side: THREE.DoubleSide }), cut ? 'archcut' : 'arch', ENV, sh => {
+// corners that are exactly alike are stored, and worked on, only once
+export function weld(g) {
+  if (g.index || g.userData.welded || g.isInstancedBufferGeometry) return g; g.userData.welded = 1; const names = Object.keys(g.attributes), A = names.map(n => g.attributes[n]); if (A.some(a => a.isInterleavedBufferAttribute || !(a.array instanceof Float32Array))) return g;
+  const n = A[0].count, W = A.map(a => new Int32Array(a.array.buffer, a.array.byteOffset, n * a.itemSize)), Z = A.map(a => a.itemSize); let cap = 1; while (cap < n * 2) cap <<= 1; const T = new Int32Array(cap).fill(-1), keep = new Int32Array(n), ix = new Uint32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { let h = 17; for (let a = 0; a < W.length; a++) for (let k = 0, z = Z[a], o = i * z; k < z; k++) h = Math.imul(h ^ W[a][o + k], 0x5bd1e995) ^ h >>> 15; h = (h ^ h >>> 13) & cap - 1;
+    find: for (;;) { const j = T[h]; if (j < 0) { T[h] = m; keep[m] = i; ix[i] = m++; break; } const o = keep[j]; for (let a = 0; a < W.length; a++) for (let k = 0, z = Z[a]; k < z; k++) if (W[a][o * z + k] !== W[a][i * z + k]) { h = h + 1 & cap - 1; continue find; } ix[i] = j; break; } }
+  if (m > n * 0.9) return g; names.forEach((nm, a) => { const z = Z[a], s = A[a].array, d = new Float32Array(m * z); for (let i = 0; i < m; i++) for (let k = 0; k < z; k++) d[i * z + k] = s[keep[i] * z + k]; g.setAttribute(nm, new THREE.BufferAttribute(d, z)); }); g.setIndex(new THREE.BufferAttribute(m < 65536 ? Uint16Array.from(ix) : ix, 1)); return g;
+}
+// Packing: many different objects drawn in one go. Each corner knows which object it belongs to, and a small table holds
+// where every object stands, so the materials work exactly as they do for ordinary copies.
+const PACK = { uPack: { value: null } }, packHead = `#define USE_INSTANCING
+#define instanceMatrix gIM
+attribute float oid;uniform highp sampler2D uPack;mat4 gIM;
+`, packBody = `void main() {
+  {int k=int(oid+.5)*4;gIM=mat4(texelFetch(uPack,ivec2(k%1024,k/1024),0),texelFetch(uPack,ivec2(k%1024+1,k/1024),0),texelFetch(uPack,ivec2(k%1024+2,k/1024),0),texelFetch(uPack,ivec2(k%1024+3,k/1024),0));}`;
+const packed = src => { const i = src.indexOf('void main() {'); return packHead + src.slice(0, i) + packBody + src.slice(i + 13); };
+const arch = (cut, pack) => patch(std({ vertexColors: true, side: THREE.DoubleSide }), (cut ? 'archcut' : 'arch') + (pack ? 'P' : ''), pack ? { ...ENV, ...PACK } : ENV, sh => {
   sh.vertexShader = (cut ? 'varying vec3 vWq;\n' : '') + 'attribute float mt;varying float vMt,vSeed;varying vec3 vLp,vLn,vLv,vWn;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', `#include <begin_vertex>
     mat4 IM=modelMatrix;
     #ifdef USE_INSTANCING
@@ -79,10 +97,26 @@ const arch = cut => patch(std({ vertexColors: true, side: THREE.DoubleSide }), c
   sh.fragmentShader = 'uniform float uNight,uSnow,uWet,uVox;varying float vMt,vSeed;varying vec3 vLp,vLn,vLv,vWn;\n' + NOISE + swap(sh.fragmentShader, [
     ...(cut ? [['#include <clipping_planes_fragment>', cutFrag]] : []),
     ['#include <color_fragment>', '#include <color_fragment>' + archFrag], ['#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=aR;'],
-    ['#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=aM;'], ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=aE;']]);
+    ['#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor=aM;'], ['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=aE;']]); if (pack) sh.vertexShader = packed(sh.vertexShader);
   if (cut) sh.fragmentShader =  'uniform vec4 uCut;uniform float uRoof;varying vec3 vWq;\n' + sh.fragmentShader;
 });
 export const ARCH = arch(false), ARCHC = arch(true);
+const PARCH = arch(false, true), PARCHC = arch(true, true), packDepth = patch(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), 'depthP', PACK, sh => { sh.vertexShader = packed(sh.vertexShader); });
+// joins sets of just a few copies into one drawing per neighbourhood. meshes: InstancedMesh with the building materials
+export function pack(meshes, cell = 130) {
+  const groups = new Map(), M = [], c = new THREE.Color(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), out = []; let id = 0;
+  for (const m of meshes) { const g = m.geometry, at = g.attributes; if (!at.color || !at.mt || at.color.itemSize !== 3 || at.position.isInterleavedBufferAttribute) continue; const R = g.boundingSphere.radius + g.boundingSphere.center.length() * 0.5, size = R * 1.15 < 7 ? 0 : 1;
+    for (let i = 0; i < m.count; i++) { m.getMatrixAt(i, m4); const e = m4.elements, key = [m.material === ARCHC, m.castShadow, size, m.parent.uuid, Math.floor(e[12] / cell), Math.floor(e[14] / cell)].join(); let q = groups.get(key); if (!q) groups.set(key, q = { cut: m.material === ARCHC, cast: m.castShadow, parent: m.parent, small: !size, r: 0, l: [], nv: 0, ni: 0 }); if (m.instanceColor) m.getColorAt(i, c); else c.setRGB(1, 1, 1); q.l.push({ g, id, c: c.clone(), m: m4.clone() }); q.nv += at.position.count; q.ni += g.index ? g.index.count : at.position.count; q.r = Math.max(q.r, R * m4.getMaxScaleOnAxis()); M.push(...e); id++; }
+    m.removeFromParent(); m.dispose(); }
+  if (!id) return out; const rows = Math.ceil(id * 4 / 1024), d = new Float32Array(rows * 4096); d.set(M); const t = PACK.uPack.value = new THREE.DataTexture(d, 1024, rows, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; t.userData.shared = true; out.table = t;
+  for (const q of groups.values()) {
+    const P = new Float32Array(q.nv * 3), N = new Float32Array(q.nv * 3), C = new Float32Array(q.nv * 3), K = new Float32Array(q.nv), O = new Float32Array(q.nv), I = new Uint32Array(q.ni), box = new THREE.Box3(); let a = 0, b = 0;
+    for (const { g, id: o, c: k, m } of q.l) { const at = g.attributes, n = at.position.count, ix = g.index?.array, ni = ix ? g.index.count : n; P.set(at.position.array.subarray(0, n * 3), a * 3); N.set(at.normal.array.subarray(0, n * 3), a * 3); for (let i = 0; i < n; i++) { C[(a + i) * 3] = at.color.getX(i) * k.r; C[(a + i) * 3 + 1] = at.color.getY(i) * k.g; C[(a + i) * 3 + 2] = at.color.getZ(i) * k.b; K[a + i] = at.mt.getX(i); } O.fill(o, a, a + n); for (let i = 0; i < ni; i++) I[b + i] = (ix ? ix[i] : i) + a; const s = g.boundingSphere, w = s.radius * m.getMaxScaleOnAxis(); v.copy(s.center).applyMatrix4(m); box.expandByPoint(v.clone().addScalar(w)); box.expandByPoint(v.clone().addScalar(-w)); a += n; b += ni; }
+    const g = new THREE.BufferGeometry(); for (const [n, arr, z] of [['position', P, 3], ['normal', N, 3], ['color', C, 3], ['mt', K, 1], ['oid', O, 1]]) g.setAttribute(n, new THREE.BufferAttribute(arr, z)); g.setIndex(new THREE.BufferAttribute(q.nv < 65536 ? Uint16Array.from(I) : I, 1)); g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    const m = new THREE.Mesh(g, q.cut ? PARCHC : PARCH); m.customDepthMaterial = packDepth; m.castShadow = q.cast; m.receiveShadow = true; m.matrixAutoUpdate = false; m.userData.packR = q.small ? q.r * 1.15 : 0; q.parent.add(m); out.push(m);
+  }
+  return out;
+}
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), C = new THREE.Color();
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _nm = new THREE.Matrix3();

@@ -1,7 +1,7 @@
 // Procedural circuits with elevation, crossover bridges and viaducts, and the world around them.
 import * as THREE from 'three';
 import { rng, clamp, smooth, lerp, fbm, noise, canvasTex, radialTex, TAU, nextFrame } from './util.js';
-import { Kit, ENV, NOISE, ARCH, ARCHC, patch, swap, voxelize, METAL, CONCRETE, NEON, LAMP, FABRIC, WOOD, GLASS } from './kit.js';
+import { Kit, ENV, NOISE, NZ, ARCH, ARCHC, patch, swap, voxelize, pack, weld, METAL, CONCRETE, NEON, LAMP, FABRIC, WOOD, GLASS } from './kit.js';
 import * as P from './props.js';
 import { CLASSICS, intricate, spline, even, crossings } from './circuits.js';
 import { SURVEY } from './survey.js';
@@ -101,14 +101,15 @@ function materials() {
   }, { repeat: true }); asp.userData.shared = true;
   M.road = patch(std({ map: asp, bumpMap: asp, bumpScale: 0.8, roughness: 0.8 }), 'road', ENV, sh => {
     sh.vertexShader = 'varying vec3 vWp;varying vec2 vRd;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', wp[1] + '\nvRd=uv;']]);
-    sh.fragmentShader = `uniform float uWet,uCloud,uT,uSnow,uReflOn,uHalf;uniform vec2 uTunR;uniform sampler2D uRefl;uniform mat4 uReflM;varying vec3 vWp;varying vec2 vRd;\n` + NOISE + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = `uniform float uWet,uRain,uCloud,uT,uSnow,uReflOn,uHalf;uniform vec2 uTunR;uniform sampler2D uRefl;uniform mat4 uReflM;varying vec3 vWp;varying vec2 vRd;\n` + NOISE + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>
       float lat=(vRd.x-.5)*2.*uHalf,ax=fwidth(lat)+.012,pud=smoothstep(.52,.72,vn(vWp.xz*.11)*.7+vn(vWp.xz*.31)*.3)*uWet;
+      float rip=0.;if(uRain>.02&&ax<.05&&uTunR.x>-1.){for(int k=0;k<2;k++){vec2 g=vWp.xz*(k==0?4.1:6.3)+float(k)*5.3,c0=floor(g),f0=g-c0-.5;float h0=h2(c0),t0=fract(uT*(1.5+h0*.6)+h0*9.);float d0=length(f0-(vec2(h2(c0+3.1),h2(c0+7.7))-.5)*.5);rip+=smoothstep(.06,0.,abs(d0-t0*.4))*(1.-t0)*step(h0,uRain*1.05);}rip*=smoothstep(.05,.02,ax);} /* drops landing: rings that spread and fade */
       float rub=exp(-pow((abs(lat)-1.7)/1.15,2.))*(.55+.45*vn(vec2(lat*2.,vRd.y*3.)));diffuseColor.rgb*=(.86+.3*vn(vWp.xz*.13))*(1.-.42*rub);
       float el=smoothstep(uHalf-.42-ax,uHalf-.42,abs(lat))*(1.-smoothstep(uHalf-.14,uHalf-.14+ax,abs(lat)));float tun=smoothstep(uTunR.x,uTunR.x+.5,vRd.y)*(1.-smoothstep(uTunR.y-.5,uTunR.y,vRd.y));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.87,.88)*(.82+.2*vn(vWp.xz*2.)),el*.95);
-      diffuseColor.rgb*=(1.-uWet*.38-pud*.25)*(1.-cloud(vWp.xz,uT)*uCloud);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.91,1.),uSnow*(1.-tun)*.75*smoothstep(.5,.78,vn(vWp.xz*.16)*.6+vn(vWp.xz*.7)*.4)*(1.-rub*.8));`],
+      diffuseColor.rgb+=vec3(.20,.23,.27)*rip*(1.-tun)*uRain;diffuseColor.rgb*=(1.-uWet*.38-pud*.25)*(1.-cloud(vWp.xz,uT)*uCloud);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.91,1.),uSnow*(1.-tun)*.75*smoothstep(.5,.78,vn(vWp.xz*.16)*.6+vn(vWp.xz*.7)*.4)*(1.-rub*.8));`],
     ['#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif(tun>0.){float lp=abs(fract(vRd.y*17./9.)-.5)*9.;totalEmissiveRadiance+=vec3(1.,.72,.4)*tun*.13*exp(-lat*lat*.035)*exp(-lp*lp*.09);diffuseColor.rgb*=mix(1.,.55,tun);}`],
     ['#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(mix(roughnessFactor-el*.2,.26,uWet),.03,pud);'],
-    ['#include <opaque_fragment>', `if(uReflOn>.5&&uWet>.05){vec4 q=uReflM*vec4(vWp,1.);vec2 ru=q.xy/q.w;float rp=vn(vWp.xz*2.2+uT*3.)-.5;ru+=rp*mix(.012,.005,pud);vec4 R=texture2D(uRefl,ru)*.5+texture2D(uRefl,ru+vec2(.004,.007)*(1.-pud))*.25+texture2D(uRefl,ru-vec2(.004,.007)*(1.-pud))*.25;float k=uWet*mix(.3,.85,pud);outgoingLight=outgoingLight*(1.-clamp(R.a,0.,1.)*k)+min(R.rgb,vec3(6.))*k;}\n#include <opaque_fragment>`]]);
+    ['#include <opaque_fragment>', `if(uReflOn>.5&&uWet>.05){vec4 q=uReflM*vec4(vWp,1.);vec2 ru=q.xy/q.w;float rp=vn(vWp.xz*2.2+uT*3.)-.5;ru+=(rp+rip*.9)*mix(.012,.005,pud);vec4 R=texture2D(uRefl,ru)*.5+texture2D(uRefl,ru+vec2(.004,.007)*(1.-pud))*.25+texture2D(uRefl,ru-vec2(.004,.007)*(1.-pud))*.25;float k=uWet*mix(.3,.85,pud);outgoingLight=outgoingLight*(1.-clamp(R.a,0.,1.)*k)+min(R.rgb,vec3(6.))*k;}\n#include <opaque_fragment>`]]);
   });
   const vt = speck('#dcdcdc', 140, 255, 20000, 2); vt.userData.shared = true;
   M.verge = patch(std({ vertexColors: true, map: vt, bumpMap: vt, bumpScale: 1.5, roughness: 0.96 }), 'verge', ENV, sh => { sh.vertexShader = 'varying vec3 vWp;varying vec2 vRd;\n' + swap(sh.vertexShader, [['#include <begin_vertex>', wp[1] + '\nvRd=uv;']]); sh.fragmentShader = 'uniform float uCloud,uT,uWet,uSnow;varying vec3 vWp;varying vec2 vRd;\n' + NOISE + swap(sh.fragmentShader, [['#include <color_fragment>', `#include <color_fragment>\nfloat mow=step(.5,fract(vRd.y*.5));float green=step(diffuseColor.r,diffuseColor.g);diffuseColor.rgb*=(.8+vn(vWp.xz*.35)*.36)*mix(1.,.9+.2*mow,green);${cloudShade}diffuseColor.rgb*=1.-uWet*.22;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.9,.94,1.),uSnow*.6);`]]); });
@@ -151,13 +152,13 @@ void main(){vec2 p=vW.xz;if(uVox>.5)p=floor(p/1.2)*1.2+.6;vec2 ub=(p-bounds.xy)/
 }`;
 const waters = {};
 function waterMat(lava) {
-  return waters[lava] ||= (() => { const m = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, rain: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, sky: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, deep: { value: new THREE.Color() }, shallow: { value: new THREE.Color() }, hmap: { value: null }, bounds: { value: new THREE.Vector4() }, heli: { value: new THREE.Vector3() } }]), vertexShader: wVert, fragmentShader: wFrag, fog: true, transparent: !lava, defines: lava ? { LAVA: 1 } : {} }); Object.assign(m.uniforms, { refl: ENV.uRefl, reflM: ENV.uReflM, reflOn: ENV.uReflOn, cloudK: ENV.uCloud, uVox: ENV.uVox }); m.userData.shared = true; return m; })();
+  return waters[lava] ||= (() => { const m = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { time: { value: 0 }, rain: { value: 0 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color() }, sky: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, deep: { value: new THREE.Color() }, shallow: { value: new THREE.Color() }, hmap: { value: null }, bounds: { value: new THREE.Vector4() }, heli: { value: new THREE.Vector3() } }]), vertexShader: wVert, fragmentShader: wFrag, fog: true, transparent: !lava, defines: lava ? { LAVA: 1 } : {} }); Object.assign(m.uniforms, { uNz: NZ, refl: ENV.uRefl, reflM: ENV.uReflM, reflOn: ENV.uReflOn, cloudK: ENV.uCloud, uVox: ENV.uVox }); m.userData.shared = true; return m; })();
 }
 
 const CELL = 3;
 export class Track {
   static async create(seed, themeKey, style, opts = {}, onStep = () => {}, yieldNow = nextFrame) {
-    const t = new (SPECIAL[seed]?.Track || VENUES[seed] || Track)(seed, themeKey, style, opts), phases = ['buildField', 'buildTerrain', 'buildGrass', 'buildRoad', 'buildBridges', 'buildBarriers', 'buildVenue', 'buildScenery', 'buildTrees', 'buildExtras'];
+    const t = new (SPECIAL[seed]?.Track || VENUES[seed] || Track)(seed, themeKey, style, opts), phases = ['buildField', 'buildTerrain', 'buildGrass', 'buildRoad', 'buildBridges', 'buildBarriers', 'buildVenue', 'buildScenery', 'buildTrees', 'buildExtras', 'buildPack'];
     // work is cut into slices of about 10ms, so taps are answered while a circuit is being built
     let t0 = performance.now(); let tf = t0; const soft = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); }), breathe = async () => { const n = performance.now(); if (!yieldNow || n - t0 < 10) return; if (n - tf > 45) { await yieldNow(); tf = performance.now(); } else await soft(); t0 = performance.now(); };
     for (let i = 0; i < phases.length; i++) { const run = t[phases[i]](); if (run?.next) while (!run.next().done) await breathe(); onStep((i + 1) / phases.length); await breathe(); }
@@ -167,7 +168,7 @@ export class Track {
     this.L = generateLayout(seed); setWidths(this.L); this.theme = THEMES[themeKey]; this.themeKey = themeKey; this.style = style; this.vox = style === 'voxel'; this.opts = opts;
     this.group = new THREE.Group(); this.flat = new THREE.Group(); this.group.add(this.flat); this.r = rng(seed * 31 + 5); this.anim = []; this.boats = []; this.trees = []; this.M = materials(); this.used = []; ENV.uVox.value = this.vox ? 1 : 0; this.M.kCity.value = themeKey === 'city' ? 1 : themeKey === 'monaco' ? 2 : 0;
   }
-  dispose() { this.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); const m = o.material; if (m && !Array.isArray(m) && !m.userData.shared) { m.map?.dispose(); m.dispose(); } }); this.hmap?.dispose(); }
+  dispose() { this.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); const m = o.material; if (m && !Array.isArray(m) && !m.userData.shared) { m.map?.dispose(); m.dispose(); } }); this.hmap?.dispose(); this.packTable?.dispose(); }
 
   // distance and blended height of the circuit, splatted into a grid in one pass
   buildField() {
@@ -286,9 +287,14 @@ export class Track {
   }
   gridSlot(k) { const back = Math.round((8 + k * 5.2) / this.L.step), q = this.point(this.L.n - back, k & 1 ? 3.6 : -3.6); q.back = back; return q; }
 
+  // one-off buildings and props are joined up by neighbourhood, so a city costs a handful of drawings instead of hundreds
+  buildPack() {
+    if (this.opts.loose) return; const l = [], keep = new Set([...(this.crowd?.userData.parts || []), ...(this.pool?.userData.parts || []), ...this.trees]); this.group.traverse(m => { if (m.isInstancedMesh && (m.material === ARCH || m.material === ARCHC) && !m.userData.mover && !keep.has(m) && m.count <= 8 && m.visible && m.count * (m.geometry.index || m.geometry.attributes.position).count < 45000 && (m.geometry.index || m.geometry.attributes.position).count < 9000) l.push(m); });
+    const was = l.map(m => m.instanceMatrix.version + m.matrixWorld.elements.join()); for (const t of [0.7, 1.9]) for (const f of this.anim) f(t); this.group.updateMatrixWorld(true); const still = l.filter((m, i) => m.instanceMatrix.version + m.matrixWorld.elements.join() === was[i] && m.matrixWorld.determinant() === 1); this.packs = pack(still); this.packTable = this.packs.table;
+  }
   // instances are grouped into 85m blocks, so anything off screen costs nothing
   inst(geo, list, o = {}) {
-    if (!list.length) return null; if (this.vox && o.vox) geo = voxelize(geo, o.vox);
+    if (!list.length) return null; if (this.vox && o.vox) geo = voxelize(geo, o.vox); if (!geo.index && geo.drawRange.count === Infinity && !this.M.cards) weld(geo);
     const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3, sets = new Map(); if (o.whole || tris * list.length < (o.block ? 1500 : 16000)) sets.set(0, list); else for (const q of list) { const B = o.block || 100, k = Math.floor(q.x / B) + ',' + Math.floor(q.z / B); (sets.get(k) || sets.set(k, []).get(k)).push(q); }
     const t = new THREE.Object3D(), c = new THREE.Color(), parts = []; t.rotation.order = 'YXZ'; if (!geo.boundingSphere) geo.computeBoundingSphere();
     for (const set of sets.values()) {
@@ -421,7 +427,7 @@ export class Track {
   }
   // anything that would cover less than about four pixels is not drawn at all
   trim(cam, h) {
-    this.small ||= (() => { const l = []; this.group.traverse(m => { if (m.isInstancedMesh && !m.userData.mover && m.boundingSphere) { const g = m.geometry.boundingSphere, r = (g.center.length() * 0.5 + g.radius) * 1.15; if (r < 7) l.push([m, r]); } }); return l; })();
+    this.small ||= (() => { const l = []; this.group.traverse(m => { if (m.isInstancedMesh && !m.userData.mover && m.boundingSphere) { const g = m.geometry.boundingSphere, r = (g.center.length() * 0.5 + g.radius) * 1.15; if (r < 7) l.push([m, r]); } else if (m.userData.packR) l.push([Object.assign(m, { boundingSphere: m.geometry.boundingSphere }), m.userData.packR]); }); return l; })();
     const k = h / (2 * Math.tan(cam.fov * Math.PI / 360)) * 2 / 4.5, p = cam.position; for (const [m, r] of this.small) { const s = m.boundingSphere, f = Math.max(0, Math.hypot(s.center.x - p.x, s.center.y - p.y, s.center.z - p.z) - s.radius), on = f < r * k * (m.userData.off ? 0.94 : 1); m.userData.off = !on; m.layers.mask = on ? 1 : 0; }
   }
   buildCams() {
