@@ -1,9 +1,9 @@
 // Keeps a complete copy of the game on the device, so it starts at once and plays with no connection.
 // Each launch uses one whole copy. A newer version is fetched in the background and used from the next launch,
-// so there is no version number to bump: push a change and players get it. Add any new file to FILES.
+// so a push is all it takes. js/version.js only holds the number shown on screen: raise it with every push. Add any new file to FILES.
 const FILES = [
   './', 'style.css', 'fonts.css', 'manifest.webmanifest',
-  'js/app.js', 'js/main.js', 'js/kit.js', 'js/props.js', 'js/track.js', 'js/monaco.js', 'js/circuits.js', 'js/cars.js', 'js/fx.js', 'js/audio.js', 'js/voice.js', 'js/post.js', 'js/util.js', 'js/three.js',
+  'js/app.js', 'js/main.js', 'js/kit.js', 'js/props.js', 'js/track.js', 'js/monaco.js', 'js/circuits.js', 'js/cars.js', 'js/fx.js', 'js/audio.js', 'js/voice.js', 'js/post.js', 'js/util.js', 'js/version.js', 'js/three.js',
   'fonts/anybody.woff2', 'fonts/instrument-sans.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
   'voices/lines.json', ...['lead', 'colour', 'eng', 'steward', 'kestrel', 'okafor', 'marlowe', 'ishida', 'varga', 'lindqvist', 'moreau'].map(v => `voices/${v}.mp3`),
 ];
