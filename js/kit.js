@@ -192,7 +192,7 @@ const vhash = (x, y, z) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 6682
 export function voxelize(src, size, o = {}) {
   let g = src.index ? src.toNonIndexed() : src;
   const P = g.attributes.position.array, N = g.attributes.normal.array, K = g.attributes.color?.array, M = g.attributes.mt?.array, U = g.attributes.uv?.array;
-  g.computeBoundingBox(); const b = g.boundingBox, x0 = b.min.x - size * 1.5, y0 = b.min.y - size * (o.ground ? 0.5 : 1.5), z0 = b.min.z - size * 1.5;
+  g.computeBoundingBox(); const b = g.boundingBox; let x0 = b.min.x - size * 1.5, y0 = b.min.y - size * (o.ground ? 0.5 : 1.5), z0 = b.min.z - size * 1.5; if (o.snap) { x0 = Math.floor(x0 / size) * size; y0 = Math.floor(y0 / size) * size; z0 = Math.floor(z0 / size) * size; }
   const nx = Math.ceil((b.max.x - x0) / size) + 2, ny = Math.ceil((b.max.y - y0) / size) + 2, nz = Math.ceil((b.max.z - z0) / size) + 2, n = nx * ny * nz;
   if (n > 6e6) return src;
   const id = new Int32Array(n), R = [0], G = [0], B = [0], T = [0], ct = [0], UV = [0, 0], st = size * 0.6;

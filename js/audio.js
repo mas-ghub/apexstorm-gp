@@ -71,7 +71,7 @@ export class Audio {
     this.engines.forEach((e, i) => {
       const c = list[i];
       if (!c) { this.set(e.amp.gain, 0, 0.08); return; }
-      const f = 46 + Math.pow(c.rpm, 1.25) * 235 + (c.boost ? 26 : 0);
+      const f = (46 + Math.pow(c.rpm, 1.25) * 235 + (c.boost ? 26 : 0)) * (c.dop || 1);
       e.oscs.forEach(o => this.set(o.o.frequency, f * o.mul * (1 + i * 0.013), 0.035));
       this.set(e.lp.frequency, 500 + c.rpm * 2300 + (c.boost ? 1300 : 0));
       this.set(e.amp.gain, c.vol);
@@ -80,7 +80,7 @@ export class Audio {
     this.set(this.echo.gain, (s.tunnel || 0) * 0.55, 0.12);
     this.set(this.screech.amp.gain, s.screech);
     this.set(this.screech.f.frequency, 1400 + s.screech * 1500);
-    this.set(this.wind.amp.gain, s.wind); this.set(this.kerb.amp.gain, (s.kerb || 0) * 0.2, 0.025); this.set(this.kerb.o.frequency, 24 + (s.pace || 0) * 62, 0.03); this.set(this.grass.amp.gain, (s.grass || 0) * (0.42 + 0.3 * Math.sin(this.ctx.currentTime * 41)), 0.03);
+    this.set(this.wind.amp.gain, s.wind * (1 + 0.16 * Math.sin(this.ctx.currentTime * 7.3) * Math.sin(this.ctx.currentTime * 3.1))); this.set(this.wind.f.frequency, 320 + 1500 * Math.pow(clamp(s.pace || 0, 0, 1.3), 2) - (s.tow || 0) * 420, 0.1); this.set(this.kerb.amp.gain, (s.kerb || 0) * 0.2, 0.025); this.set(this.kerb.o.frequency, 24 + (s.pace || 0) * 62, 0.03); this.set(this.grass.amp.gain, (s.grass || 0) * (0.42 + 0.3 * Math.sin(this.ctx.currentTime * 41)), 0.03);
     this.set(this.rain.amp.gain, s.rain * 0.14, 0.3);
     this.set(this.crowd.amp.gain, s.crowd * (0.85 + Math.sin(this.ctx.currentTime * 2.3) * 0.15), 0.25);
     this.set(this.heli.amp.gain, s.heli, 0.2);
@@ -114,6 +114,11 @@ export class Audio {
     }
   }
 
+  // a car going by at close quarters: a rush of air that crosses from one ear to the other, falling as it goes
+  whoosh(pan, k = 1) {
+    const c = this.ctx; if (!c) return; try { const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner?.(); s.buffer = this.noiseBuf; f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(1500, t); f.frequency.exponentialRampToValueAtTime(330, t + 0.42);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * k, t + 0.09); g.gain.exponentialRampToValueAtTime(0.001, t + 0.46); s.connect(f).connect(g); if (p) { p.pan.setValueAtTime(clamp(pan, -1, 1), t); g.connect(p).connect(this.master); } else g.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.5); } catch {}
+  }
   tone(f0, f1, t, dur, type = 'sine', vol = 0.3, out) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t);

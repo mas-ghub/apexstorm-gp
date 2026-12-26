@@ -335,7 +335,11 @@ export class Weather {
           vA=min(1.,w/px)*mix(1.,smoothstep(1.,3.4,A.w),near)*min(1.,90./max(l,1.))*smoothstep(0.,.12,min(min(p.x-mid.x+box.x*.5,mid.x+box.x*.5-p.x),min(p.z-mid.z+box.z*.5,mid.z+box.z*.5-p.z))/box.x);vec4 C=mix(B,A,position.y);C.xy+=vec2(-d.y,d.x)*position.x*px/(res*.5)*C.w;gl_Position=C;}`,
         fragmentShader: `uniform vec3 col;uniform float al;varying vec2 vP;varying float vA;void main(){float x=1.-vP.x*vP.x;gl_FragColor=vec4(col*(.8+.5*x),x*al*vA*smoothstep(0.,.3,vP.y)*smoothstep(1.,.75,vP.y));
           #include <colorspace_fragment>
-        }` })); this.rainMesh.renderOrder = 6; }
+        }` })); this.rainMesh.renderOrder = 6;
+      // dust, seeds and rubber crumbs hanging in the air: still, until the camera tears past them
+      const g2 = new THREE.InstancedBufferGeometry(); g2.setAttribute('position', g.attributes.position); g2.setIndex(g.index); g2.setAttribute('sd', new THREE.InstancedBufferAttribute(sd.slice(0, 1600), 4)); g2.instanceCount = 0;
+      const U2 = this.rushU = {}; for (const k in U) U2[k] = { value: U[k].value?.clone ? U[k].value.clone() : U[k].value }; U2.res = U.res; U2.box.value.set(26, 7, 40); U2.wide.value = 0.0055; this.rush = 0; this.rushV = new THREE.Vector3(); this.rushP = new THREE.Vector3();
+      const m2 = this.rainMesh.material.clone(); m2.uniforms = U2; this.rushMesh = new THREE.Mesh(g2, m2); this.rushMesh.renderOrder = 6; this.rushMesh.frustumCulled = false; this.rushMesh.visible = false; scene.add(this.rushMesh); }
     const sg = new THREE.BufferGeometry(); this.snowPos = new Float32Array(N * 3);
     sg.setAttribute('position', new THREE.BufferAttribute(this.snowPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.snowMesh = new THREE.Points(sg, new THREE.PointsMaterial({ size: 4, sizeAttenuation: false, map: radialTex([[0, '#fff'], [0.6, 'rgba(255,255,255,.7)'], [1, 'rgba(255,255,255,0)']]), transparent: true, depthWrite: false }));
@@ -411,6 +415,9 @@ export class Weather {
       if (c.rain > 0.01 && P) { if (dt > 0) { this.tmpV ||= new THREE.Vector3(); this.tmpV.copy(P).sub(this.camP).divideScalar(dt); if (this.tmpV.lengthSq() > 160 * 160) this.tmpV.copy(V); V.lerp(this.tmpV, 0.3); this.camP.copy(P); }
         B.set(low ? 46 : W, low ? 19 : H * 1.3, low ? 46 : W); U.mid.value.set(low ? focus.rx : focus.x, low ? P.y + 2 : focus.y + B.y * 0.45, low ? focus.rz : focus.z); const o = U.off.value; o.set((o.x + wx * dt) % (B.x * 20), (o.y - fall * dt) % (B.y * 20), (o.z + wz * dt) % (B.z * 20)); const ex = low ? 0.022 : 0.03; U.rel.value.set((wx - V.x * (low ? 1 : 0)) * ex, (-fall - V.y * (low ? 1 : 0)) * ex, (wz - V.z * (low ? 1 : 0)) * ex);
         U.near.value = low ? 1 : 0; U.wide.value = low ? 0.0065 : 0.045; U.al.value = (low ? 0.34 : 0.3) + c.rain * 0.16; U.col.value.copy(c.fog).lerp(this.white ||= new THREE.Color(0xdfe9f6), 0.45).multiplyScalar(1.15 + flick * 2 - c.night * 0.25); } }
+    { const P = focus.eye, V = this.rushV; if (P && dt > 0) { this.tmpV ||= new THREE.Vector3(); this.tmpV.copy(P).sub(this.rushP).divideScalar(dt); this.rushP.copy(P); if (this.tmpV.lengthSq() > 160 * 160) V.set(0, 0, 0); else V.lerp(this.tmpV, 0.25); }
+      const k = W < 100 && P ? clamp((V.length() - 24) / 44, 0, 1) * (1 - clamp(c.rain * 1.5, 0, 1)) : 0, on = k > 0.02; this.rushMesh.visible = on;
+      if (on) { const U = this.rushU, sp = V.length(); this.rushMesh.geometry.instanceCount = Math.floor(400 * (0.25 + 0.75 * k) * clamp(this.rainN / 2400, 0.45, 1)); U.mid.value.set(P.x + V.x / sp * 17, P.y + 0.4, P.z + V.z / sp * 17); U.rel.value.copy(V).multiplyScalar(-0.02); U.al.value = 0.3 * k + this.rush * 0.3; U.col.value.copy(c.fog).lerp(this.white ||= new THREE.Color(0xdfe9f6), 0.5).multiplyScalar(1.2 - c.night * 0.35); } }
     for (let i = 0; i < ns; i++) {
       const x = wrap(S[i * 3] * W + Math.sin(t + i) * 2 + t * 3, focus.rx), z = wrap(S[i * 3 + 2] * W + Math.cos(t * 0.7 + i) * 2, focus.rz);
       this.snowPos.set([x, Y0 + H - ((S[i * 3 + 1] * H + t * 7) % H), z], i * 3);

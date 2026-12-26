@@ -58,7 +58,7 @@ export class Post {
         float wet=0.;vec2 wn=vec2(0.);float haze=0.;if(lens>.004){vec4 d=texture2D(tR,vUv);wet=smoothstep(.25,.75,d.a);wn=(d.rg*2.-1.)*wet;
           uv=mix(uv,clamp(vUv-wn*vec2(.17,.26)*(1.2-d.b*.5),0.,1.),wet);haze=lens*(1.-wet);} /* each drop is a tiny wide-angle lens, showing the scene upside down */
         #endif
-        vec2 c=uv-.5;float edge=smoothstep(.3,1.05,length((uv-focus)*asp)*1.25);
+        vec2 c=uv-.5;float edge=smoothstep(.3,1.05,length((uv-focus)*max(asp,vec2(1.)))*1.25);
         vec3 col;
         #if BLUR
         vec2 v=(vel+c*zoom*2.)*edge;float ty=smoothstep(.27,.6,abs(uv.y-focus.y))*tilt;vec3 acc=vec3(0.);float ws=0.;float j=h(gl_FragCoord.xy+fract(time));
@@ -67,7 +67,8 @@ export class Post {
         #else
         col=S(uv).rgb;
         #if SHARP
-        {vec3 a=S(uv+vec2(hp.x*1.6,0.)).rgb,b=S(uv-vec2(hp.x*1.6,0.)).rgb,c1=S(uv+vec2(0.,hp.y*1.6)).rgb,d=S(uv-vec2(0.,hp.y*1.6)).rgb;vec3 lo=min(col,min(min(a,b),min(c1,d))),hi=max(col,max(max(a,b),max(c1,d)));col=clamp(col+(col*4.-a-b-c1-d)*.24,lo,hi);}
+        vec2 zv=c*zoom*2.*edge;if(dot(zv,zv)>2e-6){float j=h(gl_FragCoord.xy+fract(time));vec3 q=col;for(int i=0;i<5;i++)q+=min(S(uv+zv*((float(i)+j)/5.-.5)).rgb,vec3(12.));col=q/6.;}
+        else{vec3 a=S(uv+vec2(hp.x*1.6,0.)).rgb,b=S(uv-vec2(hp.x*1.6,0.)).rgb,c1=S(uv+vec2(0.,hp.y*1.6)).rgb,d=S(uv-vec2(0.,hp.y*1.6)).rgb;vec3 lo=min(col,min(min(a,b),min(c1,d))),hi=max(col,max(max(a,b),max(c1,d)));col=clamp(col+(col*4.-a-b-c1-d)*.24,lo,hi);}
         #endif
         #endif
         #if LENS
